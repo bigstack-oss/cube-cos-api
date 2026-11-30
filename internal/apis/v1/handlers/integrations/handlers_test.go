@@ -14,7 +14,8 @@ import (
 )
 
 // A storage Manila still uses is refused before the 202, with the reason; a
-// forwarded request is not checked again, its node refuses it while deleting.
+// forwarded request (the header and the node token) is not checked again, its
+// node refuses it while deleting.
 func TestDeleteStorageRefusesWhatManilaStillUses(t *testing.T) {
 	savedExists, savedManila, savedPeers, savedRecord, savedHa := storageExists, storageManilaFree, peerControls, recordStorageReq, base.IsHaEnabled
 	t.Cleanup(func() {
@@ -52,6 +53,8 @@ func TestDeleteStorageRefusesWhatManilaStillUses(t *testing.T) {
 		}
 
 		router := gin.New()
+		// the router's token check marks a node call; a forwarded request carries the node token
+		router.Use(func(c *gin.Context) { c.Set("isNode", tt.forwarded) })
 		router.DELETE("/integrations/storages/:storageName", deleteStorage)
 		req := httptest.NewRequest(http.MethodDelete, "/integrations/storages/nfs1", nil)
 		if tt.forwarded {
