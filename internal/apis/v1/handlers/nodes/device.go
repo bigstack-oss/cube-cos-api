@@ -291,14 +291,14 @@ func (h *helper) getBlockDeviceStatus(blockDev nodes.BlockDevice) status.BlockDe
 		CombinedOutput()
 	if err != nil {
 		log.Errorf("nodes: failed to get block device(%s) status(%v) (%s)", blockDev.Name, err, string(out))
-		return status.BlockDevice{Current: "failed"}
+		return status.BlockDevice{Current: status.Unknown}
 	}
 
 	smartCtl := []blockdevice.SmartCtl{}
 	err = json.Unmarshal(out, &smartCtl)
 	if err != nil {
 		log.Errorf("nodes: failed to unmarshal block device(%s) status(%v)", blockDev.Name, err)
-		return status.BlockDevice{Current: "failed"}
+		return status.BlockDevice{Current: status.Unknown}
 	}
 
 	return h.convergeBlockStatuses(smartCtl)
