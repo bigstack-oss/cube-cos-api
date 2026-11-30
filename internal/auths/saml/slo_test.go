@@ -124,7 +124,9 @@ func (f *sloFixture) cookie(t *testing.T, sessionIndex string) *http.Cookie {
 	})
 	require.NoError(t, err)
 	for _, c := range w.Result().Cookies() {
-		if c.Name == "cos_token" {
+		// CreateSession first expires the cookie older samlsp set on the
+		// host's Domain, then sets the host-only one.
+		if c.Name == "cos_token" && c.Value != "" {
 			return c
 		}
 	}
