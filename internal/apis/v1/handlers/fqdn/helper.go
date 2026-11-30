@@ -105,23 +105,10 @@ func setErr(c *gin.Context, err error, data any) {
 	c.JSON(code, resp)
 }
 
-// isNodeRequest is true for a request carrying a node token: the CLI on a node, or a peer.
-// Changing the FQDN or installing a private key is only taken from there.
-func isNodeRequest(c *gin.Context) bool {
-	node := c.GetHeader("Node")
-	return node != "" && c.GetHeader("Authorization") == "Bearer "+nodes.GenToken(node)
-}
-
+// isForwarded is true for a request another control sent to this node. Every route here is
+// node-only, so the router has already checked the node token.
 func isForwarded(c *gin.Context) bool {
-	return isNodeRequest(c) && c.GetHeader(nodes.ForwardedHeader) != ""
-}
-
-func requireNode(c *gin.Context) error {
-	if !isNodeRequest(c) {
-		return &httpErr{code: http.StatusForbidden, err: errors.New("the FQDN is changed from the CLI on a control node")}
-	}
-
-	return nil
+	return c.GetHeader(nodes.ForwardedHeader) != ""
 }
 
 func requireForwarded(c *gin.Context) error {
@@ -213,12 +200,6 @@ func reqId(c *gin.Context) string {
 }
 
 func getFqdn(c *gin.Context) {
-	err := requireNode(c)
-	if err != nil {
-		setErr(c, err, nil)
-		return
-	}
-
 	status, err := collectStatus()
 	if err != nil {
 		log.Errorf("fqdn(%s): %v", reqId(c), err)
@@ -314,12 +295,7 @@ func switchFqdn(c *gin.Context, name string) {
 }
 
 func doSwitch(c *gin.Context, name string) (string, error) {
-	err := requireNode(c)
-	if err != nil {
-		return "", err
-	}
-
-	err = requireControl()
+	err := requireControl()
 	if err != nil {
 		return "", err
 	}
@@ -404,12 +380,7 @@ func installCertificate(c *gin.Context) {
 }
 
 func doInstall(c *gin.Context) (*deffqdn.Certificate, string, error) {
-	err := requireNode(c)
-	if err != nil {
-		return nil, "", err
-	}
-
-	err = requireControl()
+	err := requireControl()
 	if err != nil {
 		return nil, "", err
 	}

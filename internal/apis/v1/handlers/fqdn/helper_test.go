@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bigstack-oss/cube-cos-api/internal/apis"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/base"
 	deffqdn "github.com/bigstack-oss/cube-cos-api/internal/definition/v1/fqdn"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/nodes"
@@ -75,16 +76,12 @@ func (r *rig) node(name, role, st string) {
 	r.nodes = append(r.nodes, nodes.Node{Hostname: name, Role: role, Status: st, Protocol: "http", Address: name + ":8082"})
 }
 
-func (r *rig) call(h gin.HandlerFunc, method, body string, node, forwarded bool) (int, map[string]any) {
+func (r *rig) call(h gin.HandlerFunc, method, body string, forwarded bool) (int, map[string]any) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(method, "/api/v1/datacenters/dc/fqdn", strings.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
-	if node {
-		c.Request.Header.Set("Node", "cc9")
-		c.Request.Header.Set("Authorization", "Bearer "+nodes.GenToken("cc9"))
-	}
 	if forwarded {
 		c.Request.Header.Set(nodes.ForwardedHeader, "cc9")
 	}
@@ -102,19 +99,20 @@ func (r *rig) want(events ...string) {
 	}
 }
 
-func TestSetFqdnNeedsNodeToken(t *testing.T) {
-	r := newRig(t)
-	code, _ := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false, false)
-	if code != http.StatusForbidden {
-		t.Errorf("code %d, want 403", code)
+// The router refuses every caller but a node before a handler runs: the CLI on a control node,
+// or a control forwarding to another node.
+func TestEveryRouteIsNodeOnly(t *testing.T) {
+	for _, h := range Handlers {
+		if h.Access != apis.AccessNode {
+			t.Errorf("%s %s: access %d, want apis.AccessNode", h.Method, h.Path, h.Access)
+		}
 	}
-	r.want()
 }
 
 func TestSetFqdnRejectsBadNames(t *testing.T) {
 	for _, name := range []string{"10.1.0.100", "nodot", "-a.example.test", "a..test", strings.Repeat("a", 250) + ".test"} {
 		r := newRig(t)
-		code, _ := r.call(setFqdn, http.MethodPut, `{"fqdn":"`+name+`"}`, true, false)
+		code, _ := r.call(setFqdn, http.MethodPut, `{"fqdn":"`+name+`"}`, false)
 		if code != http.StatusBadRequest {
 			t.Errorf("%s: code %d, want 400", name, code)
 		}
@@ -125,7 +123,7 @@ func TestSetFqdnRejectsBadNames(t *testing.T) {
 func TestSetFqdnRefusedOnCompute(t *testing.T) {
 	r := newRig(t)
 	base.CurrentRole = nodes.RoleCompute
-	code, _ := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, true, false)
+	code, _ := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
 	if code != http.StatusBadRequest {
 		t.Errorf("code %d, want 400", code)
 	}
@@ -136,7 +134,7 @@ func TestSetFqdnNeedsCertificateCoveringIt(t *testing.T) {
 	r := newRig(t)
 	r.node("cc2", nodes.RoleControl, status.Up)
 	r.failOn["verify cos.example.test"] = errors.New("the certificate does not cover cos.example.test")
-	code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"Cos.Example.Test "}`, true, false)
+	code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"Cos.Example.Test "}`, false)
 	if code != http.StatusBadRequest || !strings.Contains(resp["msg"].(string), "does not cover") {
 		t.Errorf("code %d msg %v, want 400 naming the certificate", code, resp["msg"])
 	}
@@ -147,7 +145,7 @@ func TestSetFqdnRefusesWhileANodeIsDown(t *testing.T) {
 	r := newRig(t)
 	r.node("cc2", nodes.RoleControl, status.Up)
 	r.node("cp1", nodes.RoleCompute, status.Down)
-	code, _ := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, true, false)
+	code, _ := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
 	if code != http.StatusConflict {
 		t.Errorf("code %d, want 409", code)
 	}
@@ -160,7 +158,7 @@ func TestSetFqdnSwitchesEveryNodeThenTheCluster(t *testing.T) {
 	r.node("cc2", nodes.RoleControl, status.Up)
 	r.node("cc1", nodes.RoleControl, status.Up) // this node, as the node list has it
 	r.node("cc3", nodes.RoleControlConverged, status.Up)
-	code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, true, false)
+	code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
 	if code != http.StatusOK {
 		t.Fatalf("code %d (%v), want 200", code, resp["msg"])
 	}
@@ -183,7 +181,7 @@ func TestSetFqdnStopsAtTheFirstNodeThatFails(t *testing.T) {
 	r.node("cc2", nodes.RoleControl, status.Up)
 	r.node("cc3", nodes.RoleControl, status.Up)
 	r.failOn["PUT cc2 /fqdn/node cos.example.test"] = errors.New("commit failed")
-	code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, true, false)
+	code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
 	if code != http.StatusInternalServerError || !strings.Contains(resp["msg"].(string), "run the command again") {
 		t.Errorf("code %d msg %v, want 500 asking for a re-run", code, resp["msg"])
 	}
@@ -193,7 +191,7 @@ func TestSetFqdnStopsAtTheFirstNodeThatFails(t *testing.T) {
 func TestSetFqdnReportsTheClusterPart(t *testing.T) {
 	r := newRig(t)
 	r.failOn["cluster"] = errors.New("the cluster-wide part failed: rancher")
-	code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, true, false)
+	code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
 	data, _ := resp["data"].(map[string]any)
 	if code != http.StatusInternalServerError || data == nil || !strings.Contains(data["output"].(string), "cluster") {
 		t.Errorf("code %d data %v, want 500 carrying the step log", code, resp["data"])
@@ -204,7 +202,7 @@ func TestSetFqdnReportsTheClusterPart(t *testing.T) {
 func TestResetFqdnSkipsTheCertificate(t *testing.T) {
 	r := newRig(t)
 	r.node("cc2", nodes.RoleControl, status.Up)
-	code, _ := r.call(resetFqdn, http.MethodDelete, ``, true, false)
+	code, _ := r.call(resetFqdn, http.MethodDelete, ``, false)
 	if code != http.StatusOK {
 		t.Fatalf("code %d, want 200", code)
 	}
@@ -213,7 +211,7 @@ func TestResetFqdnSkipsTheCertificate(t *testing.T) {
 
 func TestInstallCertificateNeedsAllThree(t *testing.T) {
 	r := newRig(t)
-	code, _ := r.call(installCertificate, http.MethodPut, `{"certificate":"c","privateKey":"k"}`, true, false)
+	code, _ := r.call(installCertificate, http.MethodPut, `{"certificate":"c","privateKey":"k"}`, false)
 	if code != http.StatusBadRequest {
 		t.Errorf("code %d, want 400", code)
 	}
@@ -223,7 +221,7 @@ func TestInstallCertificateNeedsAllThree(t *testing.T) {
 func TestInstallCertificateWithoutFqdnServesNothingYet(t *testing.T) {
 	r := newRig(t)
 	r.node("cc2", nodes.RoleControl, status.Up)
-	code, resp := r.call(installCertificate, http.MethodPut, `{"certificate":"c","privateKey":"k","caCertificate":"a"}`, true, false)
+	code, resp := r.call(installCertificate, http.MethodPut, `{"certificate":"c","privateKey":"k","caCertificate":"a"}`, false)
 	if code != http.StatusOK {
 		t.Fatalf("code %d (%v), want 200", code, resp["msg"])
 	}
@@ -235,7 +233,7 @@ func TestInstallCertificateReplacesTheOneInUse(t *testing.T) {
 	r.fqdn = "cos.example.test"
 	r.node("cc2", nodes.RoleControl, status.Up)
 	r.node("cp1", nodes.RoleCompute, status.Up)
-	code, resp := r.call(installCertificate, http.MethodPut, `{"certificate":"c","privateKey":"k","caCertificate":"a"}`, true, false)
+	code, resp := r.call(installCertificate, http.MethodPut, `{"certificate":"c","privateKey":"k","caCertificate":"a"}`, false)
 	if code != http.StatusOK {
 		t.Fatalf("code %d (%v), want 200", code, resp["msg"])
 	}
@@ -245,18 +243,18 @@ func TestInstallCertificateReplacesTheOneInUse(t *testing.T) {
 func TestInstallCertificateRejectsWhatTheSdkRejects(t *testing.T) {
 	r := newRig(t)
 	r.failOn["install"] = errors.New("the private key does not belong to the certificate")
-	code, resp := r.call(installCertificate, http.MethodPut, `{"certificate":"c","privateKey":"k","caCertificate":"a"}`, true, false)
+	code, resp := r.call(installCertificate, http.MethodPut, `{"certificate":"c","privateKey":"k","caCertificate":"a"}`, false)
 	if code != http.StatusBadRequest || !strings.Contains(resp["msg"].(string), "private key") {
 		t.Errorf("code %d msg %v, want 400 with the reason", code, resp["msg"])
 	}
 }
 
-func TestNodeEndpointsNeedAForwardedNodeRequest(t *testing.T) {
+func TestNodeEndpointsNeedAForwardedRequest(t *testing.T) {
 	for name, h := range map[string]gin.HandlerFunc{
 		"get": getNode, "set": setNode, "reload": reloadNodeCertificate, "restart": restartNodeApi,
 	} {
 		r := newRig(t)
-		code, _ := r.call(h, http.MethodPut, `{"fqdn":"cos.example.test"}`, true, false)
+		code, _ := r.call(h, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
 		if code != http.StatusForbidden {
 			t.Errorf("%s: code %d, want 403", name, code)
 		}
@@ -266,7 +264,7 @@ func TestNodeEndpointsNeedAForwardedNodeRequest(t *testing.T) {
 
 func TestSetNodeCommitsHere(t *testing.T) {
 	r := newRig(t)
-	code, _ := r.call(setNode, http.MethodPut, `{"fqdn":"cos.example.test"}`, true, true)
+	code, _ := r.call(setNode, http.MethodPut, `{"fqdn":"cos.example.test"}`, true)
 	if code != http.StatusOK {
 		t.Errorf("code %d, want 200", code)
 	}
