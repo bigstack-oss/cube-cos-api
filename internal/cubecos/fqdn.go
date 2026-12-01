@@ -129,6 +129,13 @@ func InstallFqdnCertificate(dir string) (*fqdn.Certificate, error) {
 	return parseFqdnCertificate(out)
 }
 
+// SyncFqdnCertificate copies the installed certificate to every control. A control that joined
+// after it was installed has none: a join copies only the appliance's own certificate.
+func SyncFqdnCertificate() error {
+	_, err := hexSdkFqdn(10*ostime.Minute, "fqdn_cert_sync")
+	return err
+}
+
 // ReloadFqdnCertificate puts a replaced certificate in front of browsers on this node.
 func ReloadFqdnCertificate() error {
 	_, err := hexSdkFqdn(10*ostime.Minute, "fqdn_node_reload")

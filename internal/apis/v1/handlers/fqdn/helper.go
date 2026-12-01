@@ -30,6 +30,7 @@ var ops = struct {
 	getFqdn       func() (string, error)
 	verifyCert    func(name string) error
 	installCert   func(dir string) (*deffqdn.Certificate, error)
+	syncCert      func() error
 	reloadCert    func() error
 	setTuning     func(name string) error
 	applyCluster  func(certOnly bool) (string, error)
@@ -42,6 +43,7 @@ var ops = struct {
 	getFqdn:       cubecos.GetFqdn,
 	verifyCert:    cubecos.VerifyFqdnCertificate,
 	installCert:   cubecos.InstallFqdnCertificate,
+	syncCert:      cubecos.SyncFqdnCertificate,
 	reloadCert:    cubecos.ReloadFqdnCertificate,
 	setTuning:     cubecos.SetFqdnTuning,
 	applyCluster:  cubecos.ApplyFqdnCluster,
@@ -326,6 +328,16 @@ func doSwitch(c *gin.Context, name string) (string, error) {
 	}
 
 	steps := []string{}
+	// a control that joined after the certificate was installed has none, and a node serves
+	// the certificate only when it has it at commit time
+	if name != "" {
+		err = ops.syncCert()
+		if err != nil {
+			return "", fmt.Errorf("copying the certificate to every control: %v; nothing else was changed", err)
+		}
+		steps = append(steps, "fqdn: the certificate is on every control")
+	}
+
 	err = ops.setTuning(name)
 	if err != nil {
 		return "", fmt.Errorf("%s: %v; nothing else was changed", base.Hostname, err)

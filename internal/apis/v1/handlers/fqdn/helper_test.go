@@ -43,6 +43,7 @@ func newRig(t *testing.T) *rig {
 	ops.installCert = func(dir string) (*deffqdn.Certificate, error) {
 		return &deffqdn.Certificate{Fingerprint: "AA"}, ev("install")
 	}
+	ops.syncCert = func() error { return ev("sync cert") }
 	ops.reloadCert = func() error { return ev("reload cc1") }
 	ops.setTuning = func(name string) error { return ev("tuning cc1 " + name) }
 	ops.applyCluster = func(certOnly bool) (string, error) {
@@ -164,6 +165,7 @@ func TestSetFqdnSwitchesEveryNodeThenTheCluster(t *testing.T) {
 	}
 	r.want(
 		"verify cos.example.test",
+		"sync cert",
 		"tuning cc1 cos.example.test",
 		"PUT cc2 /fqdn/node cos.example.test",
 		"PUT cc3 /fqdn/node cos.example.test",
@@ -185,7 +187,20 @@ func TestSetFqdnStopsAtTheFirstNodeThatFails(t *testing.T) {
 	if code != http.StatusInternalServerError || !strings.Contains(resp["msg"].(string), "run the command again") {
 		t.Errorf("code %d msg %v, want 500 asking for a re-run", code, resp["msg"])
 	}
-	r.want("verify cos.example.test", "tuning cc1 cos.example.test", "PUT cc2 /fqdn/node cos.example.test")
+	r.want("verify cos.example.test", "sync cert", "tuning cc1 cos.example.test", "PUT cc2 /fqdn/node cos.example.test")
+}
+
+// A control that joined after the certificate was installed gets it before any node commits,
+// so a node never commits the FQDN without the certificate to serve on it.
+func TestSetFqdnStopsWhenTheCertificateCannotBeCopied(t *testing.T) {
+	r := newRig(t)
+	r.node("cc2", nodes.RoleControl, status.Up)
+	r.failOn["sync cert"] = errors.New("the certificate is installed here but could not be copied to every control node")
+	code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
+	if code != http.StatusInternalServerError || !strings.Contains(resp["msg"].(string), "nothing else was changed") {
+		t.Errorf("code %d msg %v, want 500 saying nothing else was changed", code, resp["msg"])
+	}
+	r.want("verify cos.example.test", "sync cert")
 }
 
 func TestSetFqdnReportsTheClusterPart(t *testing.T) {
@@ -196,7 +211,7 @@ func TestSetFqdnReportsTheClusterPart(t *testing.T) {
 	if code != http.StatusInternalServerError || data == nil || !strings.Contains(data["output"].(string), "cluster") {
 		t.Errorf("code %d data %v, want 500 carrying the step log", code, resp["data"])
 	}
-	r.want("verify cos.example.test", "tuning cc1 cos.example.test", "cluster")
+	r.want("verify cos.example.test", "sync cert", "tuning cc1 cos.example.test", "cluster")
 }
 
 func TestResetFqdnSkipsTheCertificate(t *testing.T) {
