@@ -65,7 +65,7 @@ func GetCommonServices() []Service {
 			IsHeaderShortcutEnabled: true,
 			Description:             "Software-defined storage platform built on a general-purpose distributed framework, supporting object storage, block storage, and file storage.",
 			IsBuiltIn:               true,
-			Url:                     fmt.Sprintf("https://%s:7443/ceph/#/dashboard", base.DataCenterPublicHost),
+			Url:                     fmt.Sprintf("https://%s/ceph/#/dashboard", base.DataCenterPublicHost),
 		},
 	}
 }
