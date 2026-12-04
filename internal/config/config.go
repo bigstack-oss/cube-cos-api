@@ -1,7 +1,6 @@
 package config
 
 import (
-	stdjson "encoding/json"
 	"flag"
 
 	"github.com/bigstack-oss/bigstack-dependency-go/pkg/aws"
@@ -116,15 +115,6 @@ type IngestCaller struct {
 	Name     string `json:"name" yaml:"name"`
 	Password string `json:"password" yaml:"password"`
 	Forward  bool   `json:"forward" yaml:"forward"`
-}
-
-// MarshalJSON leaves the password out, since cube-cos-api logs its whole configuration at start.
-// Loading the configuration unmarshals, which this does not touch.
-func (c IngestCaller) MarshalJSON() ([]byte, error) {
-	return stdjson.Marshal(struct {
-		Name    string `json:"name"`
-		Forward bool   `json:"forward"`
-	}{c.Name, c.Forward})
 }
 
 type IngestForward struct {
