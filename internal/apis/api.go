@@ -33,6 +33,7 @@ const (
 	AccessAdmin                 // cluster admins and nodes
 	AccessNode                  // nodes only
 	AccessHandler               // the handler authorizes the caller itself
+	AccessIngest                // event ingest callers only, and only when not proxied
 )
 
 type Handler struct {

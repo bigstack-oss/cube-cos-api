@@ -1,6 +1,7 @@
 package config
 
 import (
+	stdjson "encoding/json"
 	"flag"
 
 	"github.com/bigstack-oss/bigstack-dependency-go/pkg/aws"
@@ -101,6 +102,33 @@ type Spec struct {
 	Identity        `json:"identity" yaml:"identity"`
 	ResourceControl `json:"resourceControl" yaml:"resourceControl"`
 	Observability   `json:"observability" yaml:"observability"`
+	Ingest          Ingest `json:"ingest" yaml:"ingest"`
+}
+
+// Ingest configures the event ingest (#674): who may write events, and where step 1 forwards
+// the lines of the callers whose writes went through Kapacitor.
+type Ingest struct {
+	Callers []IngestCaller `json:"callers" yaml:"callers"`
+	Forward IngestForward  `json:"forward" yaml:"forward"`
+}
+
+type IngestCaller struct {
+	Name     string `json:"name" yaml:"name"`
+	Password string `json:"password" yaml:"password"`
+	Forward  bool   `json:"forward" yaml:"forward"`
+}
+
+// MarshalJSON leaves the password out, since cube-cos-api logs its whole configuration at start.
+// Loading the configuration unmarshals, which this does not touch.
+func (c IngestCaller) MarshalJSON() ([]byte, error) {
+	return stdjson.Marshal(struct {
+		Name    string `json:"name"`
+		Forward bool   `json:"forward"`
+	}{c.Name, c.Forward})
+}
+
+type IngestForward struct {
+	Url string `json:"url" yaml:"url"`
 }
 
 type Listen struct {
