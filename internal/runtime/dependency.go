@@ -526,11 +526,22 @@ func syncVarCubeCosApiDirs() error {
 	return nil
 }
 
+// flushDefaultNodeToken leaves the node token where hex_sdk reads it. The token lets its holder
+// call cube-cos-api as this node, and everything that reads the file runs as root, so it is
+// readable by root alone.
 func flushDefaultNodeToken() error {
 	path := fmt.Sprintf("%s/node_token", base.VarRunCubeCosApiDir)
-	err := os.WriteFile(path, []byte(auths.DefaultNodeToken), 0644)
+	err := os.WriteFile(path, []byte(auths.DefaultNodeToken), 0600)
 	if err != nil {
 		log.Errorf("runtime: failed to write node token to file(%v)", err)
+		return err
+	}
+
+	// WriteFile keeps the mode of a file that is already there, and releases before this one
+	// wrote it 0644. A restart of cube-cos-api finds that file until the node reboots.
+	err = os.Chmod(path, 0600)
+	if err != nil {
+		log.Errorf("runtime: failed to make the node token readable by root only(%v)", err)
 		return err
 	}
 

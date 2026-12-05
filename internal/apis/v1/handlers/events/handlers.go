@@ -21,6 +21,13 @@ var (
 		},
 		{
 			Version: apis.V1,
+			Method:  http.MethodPost,
+			Path:    "/events",
+			Func:    ingestEvents,
+			Access:  apis.AccessIngest,
+		},
+		{
+			Version: apis.V1,
 			Method:  http.MethodGet,
 			Path:    "/events/predefined",
 			Func:    listPredefinedEvents,

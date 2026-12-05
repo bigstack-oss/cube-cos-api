@@ -55,6 +55,7 @@ import (
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/triggers"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/tunings"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/volumes"
+	"github.com/bigstack-oss/cube-cos-api/internal/operators/v1/ingest"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/micro/plugins/v5/server/http"
@@ -394,6 +395,15 @@ func verifyAuthToken() gin.HandlerFunc {
 			return
 		}
 
+		if caller, ok := parseIngestCaller(c); ok {
+			c.Set("isTokenValid", true)
+			c.Set("isIngest", true)
+			c.Set("authType", auths.Ingest)
+			c.Set("authUser", caller)
+			c.Next()
+			return
+		}
+
 		internalToken := parseInternalToken(c)
 		if isValidInternalToken(c, internalToken) {
 			c.Set("isTokenValid", true)
@@ -441,6 +451,16 @@ func parseInternalToken(c *gin.Context) string {
 	}
 
 	return strings.TrimPrefix(auth, bearer)
+}
+
+// parseIngestCaller names the event ingest caller whose Basic credentials the request carries.
+func parseIngestCaller(c *gin.Context) (string, bool) {
+	name, password, ok := c.Request.BasicAuth()
+	if !ok {
+		return "", false
+	}
+
+	return ingest.Authenticate(name, password)
 }
 
 func parseOidcToken(c *gin.Context) string {

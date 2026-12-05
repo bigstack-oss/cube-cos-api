@@ -17,7 +17,8 @@ func printPromptMessages() {
 }
 
 func printLoadedConfBody() {
-	body, err := config.Opts.String()
+	masked := config.Opts.Masked()
+	body, err := masked.String()
 	if err != nil {
 		log.Errorf("runtime: failed to process loaded conf, the struct might be corrupted(%v)", err)
 		panic(err)

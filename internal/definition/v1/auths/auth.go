@@ -14,6 +14,7 @@ const (
 	Saml      = "saml"
 	Oidc      = "oidc"
 	Openstack = "openstack"
+	Ingest    = "ingest"
 	None      = "none"
 )
 

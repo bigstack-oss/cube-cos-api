@@ -101,6 +101,24 @@ type Spec struct {
 	Identity        `json:"identity" yaml:"identity"`
 	ResourceControl `json:"resourceControl" yaml:"resourceControl"`
 	Observability   `json:"observability" yaml:"observability"`
+	Ingest          Ingest `json:"ingest" yaml:"ingest"`
+}
+
+// Ingest configures the event ingest (#674): who may write events, and where step 1 forwards
+// the lines of the callers whose writes went through Kapacitor.
+type Ingest struct {
+	Callers []IngestCaller `json:"callers" yaml:"callers"`
+	Forward IngestForward  `json:"forward" yaml:"forward"`
+}
+
+type IngestCaller struct {
+	Name     string `json:"name" yaml:"name"`
+	Password string `json:"password" yaml:"password"`
+	Forward  bool   `json:"forward" yaml:"forward"`
+}
+
+type IngestForward struct {
+	Url string `json:"url" yaml:"url"`
 }
 
 type Listen struct {
