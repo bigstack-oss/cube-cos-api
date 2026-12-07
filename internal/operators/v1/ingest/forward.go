@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -14,8 +15,10 @@ import (
 
 // The forward is step 1 of #674 only. Logstash's event mappers and Kapacitor's alert records
 // reached InfluxDB through Kapacitor's write endpoint, whose relay writes every control's
-// InfluxDB and whose event alerts read the same stream. Until both are retired, their lines go
-// on to it as before. hex_sdk's lines are not forwarded: hex_sdk still writes InfluxDB itself.
+// InfluxDB and whose event alerts read the same stream. Until both are retired, what they send
+// goes on to it as before, whole: InfluxDB 1.x takes lines the ingest refuses, and a line the
+// ingest could not store must still reach InfluxDB and the alerts. hex_sdk's lines are not
+// forwarded: hex_sdk still writes InfluxDB itself.
 
 const (
 	forwardLimit   = 10000
@@ -32,22 +35,17 @@ var (
 	forwardClient = &http.Client{Timeout: forwardTimeout}
 )
 
-// Forward queues the records' lines for Kapacitor when the caller is one whose writes went
-// there before the ingest existed.
-func Forward(caller string, records []Record, precision string) {
-	if len(records) == 0 || !forwardsFor(caller) || config.Opts.Spec.Ingest.Forward.Url == "" {
+// Forward queues a write's body for Kapacitor when the caller is one whose writes went there
+// before the ingest existed.
+func Forward(caller string, body []byte, precision string) {
+	if len(bytes.TrimSpace(body)) == 0 || !forwardsFor(caller) || config.Opts.Spec.Ingest.Forward.Url == "" {
 		return
 	}
 
-	lines := make([]string, 0, len(records))
-	for _, r := range records {
-		lines = append(lines, r.Line)
-	}
-
 	select {
-	case forwards <- forwardBatch{body: strings.Join(lines, "\n"), precision: precision}:
+	case forwards <- forwardBatch{body: string(body), precision: precision}:
 	default:
-		log.Warnf("ingest: forward queue is full, %d events from %s were not forwarded", len(lines), caller)
+		log.Warnf("ingest: forward queue is full, a write of %d bytes from %s was not forwarded", len(body), caller)
 	}
 }
 

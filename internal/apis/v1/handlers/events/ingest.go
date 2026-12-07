@@ -48,7 +48,7 @@ func ingestEvents(c *gin.Context) {
 		return
 	}
 
-	ingest.Forward(caller, records, precision)
+	ingest.Forward(caller, body, precision)
 	if len(refused) > 0 {
 		log.Warnf("events(%s): %s sent %d lines the ingest refused, the first: %v", reqId, caller, len(refused), refused[0])
 		bodies.SetBadRequest(c, fmt.Errorf("refused %d of %d lines, the first: %w", len(refused), len(refused)+len(records), refused[0]), nil)

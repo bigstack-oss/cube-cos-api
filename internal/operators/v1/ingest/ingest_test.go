@@ -17,7 +17,7 @@ import (
 func records(collections ...string) []Record {
 	out := []Record{}
 	for _, c := range collections {
-		out = append(out, Record{Collection: c, Line: c + " x=1i"})
+		out = append(out, Record{Collection: c})
 	}
 
 	return out
@@ -133,13 +133,18 @@ func TestOnlyForwardingCallersAreForwarded(t *testing.T) {
 		<-forwards
 	}
 
-	Forward("hex_sdk", records("audit"), "ns")
+	Forward("hex_sdk", []byte("audit x=1i"), "ns")
 	require.Empty(t, forwards)
 
-	Forward("logstash", records("system", "system"), "ms")
+	Forward("logstash", []byte(" \r\n"), "ms")
+	require.Empty(t, forwards)
+
+	// The ingest refuses the cpu line, and it goes on all the same: InfluxDB took it before.
+	body := "system x=1i\ncpu,host=cc1 usage=1\n"
+	Forward("logstash", []byte(body), "ms")
 	require.Len(t, forwards, 1)
 	batch := <-forwards
-	require.Equal(t, "system x=1i\nsystem x=1i", batch.body)
+	require.Equal(t, body, batch.body)
 	require.Equal(t, "ms", batch.precision)
 }
 

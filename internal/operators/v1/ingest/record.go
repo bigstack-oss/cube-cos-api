@@ -25,12 +25,10 @@ var classes = map[string]bool{
 	"instance": true,
 }
 
-// Record is one accepted line: the document to store, and the line itself, which is what a
-// forward sends on.
+// Record is one accepted line: the collection it goes to and the document to store.
 type Record struct {
 	Collection string
 	Doc        bson.D
-	Line       string
 }
 
 type precision struct {
@@ -85,7 +83,7 @@ func Parse(body []byte, unit time.Duration, now time.Time) ([]Record, []error) {
 		}
 
 		for _, m := range metrics {
-			record, err := newRecord(m, string(line))
+			record, err := newRecord(m)
 			if err != nil {
 				refused = append(refused, fmt.Errorf("line %d: %w", i+1, err))
 				continue
@@ -101,7 +99,7 @@ func Parse(body []byte, unit time.Duration, now time.Time) ([]Record, []error) {
 // newRecord turns a metric into a document: the time, then the tags and fields as top-level
 // fields. The _id is set here, not by the server, so that retrying an insert that may have
 // partly succeeded cannot store a record twice.
-func newRecord(m protocol.Metric, line string) (Record, error) {
+func newRecord(m protocol.Metric) (Record, error) {
 	if !classes[m.Name()] {
 		return Record{}, fmt.Errorf("measurement %q is not an event class", m.Name())
 	}
@@ -137,7 +135,7 @@ func newRecord(m protocol.Metric, line string) (Record, error) {
 		taken[key] = true
 	}
 
-	return Record{Collection: m.Name(), Doc: doc, Line: line}, nil
+	return Record{Collection: m.Name(), Doc: doc}, nil
 }
 
 // documentKey keeps a key usable in queries: MongoDB reads a dot as a path into an embedded

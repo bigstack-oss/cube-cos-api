@@ -30,7 +30,6 @@ func TestHexSdkLineTakesTheServerTime(t *testing.T) {
 
 	r := records[0]
 	require.Equal(t, "audit", r.Collection)
-	require.Equal(t, line, r.Line)
 	require.Equal(t, now, value(t, r.Doc, "time"))
 	require.Equal(t, "cc1", value(t, r.Doc, "node"))
 	require.Equal(t, "health_ceph_check", value(t, r.Doc, "cmd"))
@@ -58,7 +57,7 @@ func TestBadLinesCostOnlyThemselves(t *testing.T) {
 	require.Len(t, records, 2)
 	require.Equal(t, "health", records[0].Collection)
 	require.Equal(t, "host", records[1].Collection)
-	require.Equal(t, `host,category=HOS,key=HOS00001W message="cpu high"`, records[1].Line)
+	require.Equal(t, "cpu high", value(t, records[1].Doc, "message"))
 
 	require.Len(t, refused, 2)
 	require.Contains(t, refused[0].Error(), "line 2")
