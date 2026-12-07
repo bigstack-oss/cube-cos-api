@@ -61,7 +61,8 @@ func ParsePrecision(value string) (time.Duration, string, error) {
 }
 
 // Parse reads line protocol a line at a time, so a bad line costs only itself, as a partial write
-// does in InfluxDB. A line without a timestamp takes now, truncated to the precision.
+// does in InfluxDB. A line without a timestamp takes now, truncated to the precision. Quotes
+// inside a string field are read as InfluxDB 1.x reads them (escapeInnerQuotes).
 func Parse(body []byte, unit time.Duration, now time.Time) ([]Record, []error) {
 	handler := protocol.NewMetricHandler()
 	handler.SetTimePrecision(unit)
@@ -76,7 +77,7 @@ func Parse(body []byte, unit time.Duration, now time.Time) ([]Record, []error) {
 			continue
 		}
 
-		metrics, err := parser.Parse(line)
+		metrics, err := parser.Parse(escapeInnerQuotes(line))
 		if err != nil {
 			refused = append(refused, fmt.Errorf("line %d: %w", i+1, err))
 			continue
@@ -94,6 +95,97 @@ func Parse(body []byte, unit time.Duration, now time.Time) ([]Record, []error) {
 	}
 
 	return records, refused
+}
+
+// escapeInnerQuotes escapes the double quotes inside a line's string fields, so that the parser
+// reads the line as InfluxDB 1.x does. InfluxDB 1.x ends a field value at the first comma or
+// space outside quotes, each unescaped quote turning quoting on or off, and keeps what lies
+// between the value's first and last quote: message="node "cc1" is down" is node "cc1" is down.
+// Kapacitor's alert templates, three of Logstash's event mappers and hex_sdk's JSON details
+// write their quotes that way, while the parser ends a string at its second quote. A backslash
+// that escapes nothing, such as JSON's \n, is kept by InfluxDB 1.x and refused by the parser, so
+// it is escaped too. A line whose quotes do not pair up comes back as it was, for the parser to
+// refuse, as InfluxDB 1.x does.
+func escapeInnerQuotes(line []byte) []byte {
+	if bytes.IndexByte(line, '"') < 0 {
+		return line
+	}
+
+	// The measurement and tags end at the first unescaped space.
+	i := 0
+	for i < len(line) && line[i] != ' ' {
+		if line[i] == '\\' {
+			i++
+		}
+		i++
+	}
+	for i < len(line) && line[i] == ' ' {
+		i++
+	}
+
+	out := make([]byte, 0, len(line)+16)
+	out = append(out, line[:i]...)
+	for i < len(line) {
+		k := i
+		for k < len(line) && line[k] != '=' {
+			if line[k] == '\\' {
+				k++
+			}
+			k++
+		}
+		if k >= len(line) {
+			return line
+		}
+		out = append(out, line[i:k+1]...)
+
+		v, quoted := k+1, false
+		for v < len(line) && (quoted || (line[v] != ',' && line[v] != ' ')) {
+			if isEscape(line, v) {
+				v += 2
+				continue
+			}
+			if line[v] == '"' {
+				quoted = !quoted
+			}
+			v++
+		}
+		if quoted {
+			return line
+		}
+
+		value := line[k+1 : v]
+		if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+			inner := value[1 : len(value)-1]
+			out = append(out, '"')
+			for j := 0; j < len(inner); j++ {
+				switch {
+				case isEscape(inner, j):
+					out = append(out, inner[j], inner[j+1])
+					j++
+				case inner[j] == '"' || inner[j] == '\\':
+					out = append(out, '\\', inner[j])
+				default:
+					out = append(out, inner[j])
+				}
+			}
+			out = append(out, '"')
+		} else {
+			out = append(out, value...)
+		}
+
+		if v >= len(line) || line[v] == ' ' {
+			return append(out, line[v:]...)
+		}
+		out = append(out, ',')
+		i = v + 1
+	}
+
+	return out
+}
+
+// isEscape tells whether b[i] starts one of the two escapes a string field has: \" and \\.
+func isEscape(b []byte, i int) bool {
+	return b[i] == '\\' && i+1 < len(b) && (b[i+1] == '"' || b[i+1] == '\\')
 }
 
 // newRecord turns a metric into a document: the time, then the tags and fields as top-level
