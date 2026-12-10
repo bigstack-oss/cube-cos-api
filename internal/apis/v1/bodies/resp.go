@@ -136,6 +136,19 @@ func SetAccepted(c *gin.Context, msg string) {
 	)
 }
 
+func SetAcceptedWithData(c *gin.Context, msg string, data any) {
+	writeJson(
+		c,
+		http.StatusAccepted,
+		gin.H{
+			Code:   http.StatusAccepted,
+			Status: "accepted",
+			Msg:    msg,
+			Data:   data,
+		},
+	)
+}
+
 func SetRedirect(c *gin.Context, redirectUrl string) {
 	c.Redirect(
 		http.StatusFound,
