@@ -8,6 +8,7 @@ import (
 	"github.com/bigstack-oss/bigstack-dependency-go/pkg/openstack/v2"
 	"github.com/bigstack-oss/cube-cos-api/internal/apis"
 	"github.com/bigstack-oss/cube-cos-api/internal/apis/v1/bodies"
+	clonesapi "github.com/bigstack-oss/cube-cos-api/internal/apis/v1/handlers/clones"
 	datacenterapi "github.com/bigstack-oss/cube-cos-api/internal/apis/v1/handlers/datacenters"
 	"github.com/bigstack-oss/cube-cos-api/internal/apis/v1/handlers/events"
 	firmwaresapi "github.com/bigstack-oss/cube-cos-api/internal/apis/v1/handlers/firmwares"
@@ -36,6 +37,7 @@ import (
 	"github.com/bigstack-oss/cube-cos-api/internal/auths/saml"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/auths"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/base"
+	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/clones"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/firmwares"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/fixpacks"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/fqdn"
@@ -291,6 +293,14 @@ func prepareApiHandlersByRole() {
 	apis.RegisterHandlersToRoles(
 		volumes.Module,
 		volumesapi.Handlers,
+		nodes.RoleControl,
+		nodes.RoleModerator,
+		nodes.RoleEdgeCore,
+	)
+
+	apis.RegisterHandlersToRoles(
+		clones.Module,
+		clonesapi.Handlers,
 		nodes.RoleControl,
 		nodes.RoleModerator,
 		nodes.RoleEdgeCore,
