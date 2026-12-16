@@ -31,12 +31,7 @@ func (h *helper) parseEventListingParams() error {
 		return err
 	}
 
-	h.past, err = queries.GetPast(h.c)
-	if err != nil {
-		return err
-	}
-
-	h.period, err = queries.GetPeriod(h.c)
+	_, _, err = queries.GetTimeRange(h.c)
 	if err != nil {
 		return err
 	}
@@ -88,12 +83,7 @@ func (h *helper) parseEventRankParams() error {
 		return err
 	}
 
-	h.past, err = queries.GetPast(h.c)
-	if err != nil {
-		return err
-	}
-
-	h.period, err = queries.GetPeriod(h.c)
+	_, _, err = queries.GetTimeRange(h.c)
 	if err != nil {
 		return err
 	}
@@ -117,18 +107,8 @@ func (h *helper) parseEventRankParams() error {
 }
 
 func (h *helper) parseEventFilterConditions() error {
-	var err error
-	h.past, err = queries.GetPast(h.c)
-	if err != nil {
-		return err
-	}
-
-	h.period, err = queries.GetPeriod(h.c)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	_, _, err := queries.GetTimeRange(h.c)
+	return err
 }
 
 func (h *helper) parseType() error {
