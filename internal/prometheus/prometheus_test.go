@@ -81,3 +81,35 @@ func TestQueryRangeReturnsPrometheusError(t *testing.T) {
 
 	require.ErrorContains(t, err, "parse error")
 }
+
+func TestQueryReturnsEverySeriesWithItsLabelsAndValue(t *testing.T) {
+	srv := newServer(t, `{"status":"success","data":{"resultType":"vector","result":[
+		{"metric":{"host":"cc1"},"value":[1759900000.123,"10.5"]},
+		{"metric":{"host":"cc2"},"value":[1759900000.123,"7"]}]}}`,
+		func(r *http.Request) {
+			require.Equal(t, "/prometheus/api/v1/query", r.URL.Path)
+			require.Equal(t, "topk(2, up)", r.URL.Query().Get("query"))
+		})
+
+	series, err := NewClient(srv.URL + "/prometheus").Query("topk(2, up)")
+
+	require.NoError(t, err)
+	require.Equal(t, []Series{
+		{Labels: map[string]string{"host": "cc1"}, Samples: []Sample{{Time: time.Unix(1759900000, 0), Value: 10.5}}},
+		{Labels: map[string]string{"host": "cc2"}, Samples: []Sample{{Time: time.Unix(1759900000, 0), Value: 7}}},
+	}, series)
+}
+
+func TestQueryRangeSeriesReturnsEverySeries(t *testing.T) {
+	srv := newServer(t, `{"status":"success","data":{"resultType":"matrix","result":[
+		{"metric":{"host":"cc1"},"values":[[60,"1"],[120,"2"]]},
+		{"metric":{"host":"cc2"},"values":[[120,"3"]]}]}}`, nil)
+
+	series, err := NewClient(srv.URL).QueryRangeSeries("up", time.Unix(60, 0), time.Unix(120, 0), time.Minute)
+
+	require.NoError(t, err)
+	require.Equal(t, []Series{
+		{Labels: map[string]string{"host": "cc1"}, Samples: []Sample{{Time: time.Unix(60, 0), Value: 1}, {Time: time.Unix(120, 0), Value: 2}}},
+		{Labels: map[string]string{"host": "cc2"}, Samples: []Sample{{Time: time.Unix(120, 0), Value: 3}}},
+	}, series)
+}
