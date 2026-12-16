@@ -36,6 +36,25 @@ func ListEvents(eventType string, filter bson.M, limit int) ([]events.Event, err
 	return list, nil
 }
 
+// ListEventRecords returns the newest records of a class that match the filter as they are stored,
+// newest first, with the time in UTC.
+func ListEventRecords(class string, filter bson.M, limit int) ([]bson.M, error) {
+	docs, err := findEvents(
+		eventCollection(class),
+		filter,
+		options.Find().SetSort(bson.M{"time": -1}).SetLimit(int64(limit)).SetProjection(bson.M{"_id": 0}),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, doc := range docs {
+		doc["time"] = time.RFC3339ZNano(eventTime(doc).UTC())
+	}
+
+	return docs, nil
+}
+
 // GetEventRank counts the events that match the filter by the given columns, and returns the
 // limit highest counts, highest first.
 func GetEventRank(eventType string, filter bson.M, columns []string, limit int) ([]events.Stat, error) {
