@@ -7,7 +7,6 @@ import (
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/health"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/services"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/status"
-	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/time"
 	"github.com/gin-gonic/gin"
 	log "go-micro.dev/v5/logger"
 	"go.mongodb.org/mongo-driver/bson"
@@ -23,8 +22,6 @@ type helper struct {
 	module      *services.Module
 
 	aggregate bool
-	period    *time.Period
-	past      string
 
 	watch bool
 }
@@ -41,13 +38,18 @@ func (h *helper) getHealthSummary() (cubecos.Health, error) {
 }
 
 func (h *helper) genServiceHealthHistory() []cubecos.ModuleHealth {
-	return cubecos.GetServiceHealthHistory(h.serviceType, h.past)
+	start, stop, err := queries.GetTimeRange(h.c)
+	if err != nil {
+		log.Errorf("healths(%s): %v", queries.GetReqId(h.c), err)
+		return []cubecos.ModuleHealth{}
+	}
+
+	return cubecos.GetServiceHealthHistory(h.serviceType, start, stop)
 }
 
 func (h *helper) genModuleHealthHistory() cubecos.ModuleHealth {
 	service := cubecos.ModuleToService[h.moduleType]
-	stmt := h.genModuleHealthHistoryQuery(false)
-	history, err := cubecos.GetModuleHealthHistory(stmt, h.aggregate)
+	history, err := h.getModuleHealthHistory()
 	if err != nil {
 		log.Errorf("healths(%s): %v", queries.GetReqId(h.c), err)
 	}
@@ -60,6 +62,15 @@ func (h *helper) genModuleHealthHistory() cubecos.ModuleHealth {
 		History:      history,
 		Status:       h.getModuleStatus(),
 	}
+}
+
+func (h *helper) getModuleHealthHistory() ([]health.Check, error) {
+	start, stop, err := queries.GetTimeRange(h.c)
+	if err != nil {
+		return nil, err
+	}
+
+	return cubecos.GetModuleHealthHistory(h.moduleType, start, stop, h.aggregate)
 }
 
 func (h *helper) genCheckRepairReq() cubecos.Health {
