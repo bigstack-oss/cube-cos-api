@@ -59,3 +59,18 @@ func TestStorageRangeUsesAggregateWindowAsStep(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ostime.Hour, r.Step)
 }
+
+// A host history without 'past' covers the default window, not the day that an absent
+// start/stop falls back to.
+func TestPastRangeEndsNow(t *testing.T) {
+	h := newTestHelper(t, "")
+	h.past = "62m"
+	h.aggregateWindow = "1m"
+
+	r, err := h.genPastRange()
+
+	require.NoError(t, err)
+	require.WithinDuration(t, ostime.Now(), r.End, ostime.Minute)
+	require.Equal(t, 62*ostime.Minute, r.End.Sub(r.Start))
+	require.Equal(t, ostime.Minute, r.Step)
+}

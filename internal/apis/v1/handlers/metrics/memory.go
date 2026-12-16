@@ -39,8 +39,12 @@ func (h *helper) getMemoryUsageSummary() (any, error) {
 func (h *helper) getMemoryUsageHistory() (any, error) {
 	switch h.entityType {
 	case "host":
-		stmt := h.genHostMemorySizeHistoryStmt()
-		return cubecos.GetHostMemorySizeHistory(stmt)
+		r, err := h.genPastRange()
+		if err != nil {
+			return nil, err
+		}
+
+		return cubecos.GetHostMemorySizeHistory(h.entityId, r)
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get memory history",
@@ -52,9 +56,9 @@ func (h *helper) getMemoryUsageHistory() (any, error) {
 func (h *helper) getMemoryUsageRank() (any, error) {
 	switch h.entityType {
 	case "hosts":
-		return cubecos.GetHostsMemoryUsageRank(h.genHostsMemoryUsageRankStmt())
+		return cubecos.GetHostsMemoryUsageRank(h.head)
 	case "vms":
-		return cubecos.GetVmsMemoryUsageRank(h.genVmsMemoryRankStmt())
+		return cubecos.GetVmsMemoryUsageRank(h.head)
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get memory rank",

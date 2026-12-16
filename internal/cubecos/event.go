@@ -249,6 +249,15 @@ func parseCategory(record *query.FluxRecord) string {
 	return category
 }
 
+func parseHost(record *query.FluxRecord) string {
+	host, ok := record.ValueByKey("host").(string)
+	if !ok {
+		return ""
+	}
+
+	return host
+}
+
 func parseInstanceId(record *query.FluxRecord) string {
 	id, ok := record.ValueByKey("instance").(string)
 	if !ok {

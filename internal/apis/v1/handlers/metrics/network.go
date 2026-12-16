@@ -21,9 +21,9 @@ func (h *helper) getNetworkIngressTraffic() (any, error) {
 func (h *helper) getNetworkIngressRank() (any, error) {
 	switch h.entityType {
 	case "hosts":
-		return cubecos.GetHostsNetworkIngressRank()
+		return cubecos.GetHostsNetworkIngressRank(h.head)
 	case "vms":
-		return cubecos.GetVmsNetworkIngressRank(h.genVmsNetworkIngressRankStmt())
+		return cubecos.GetVmsNetworkIngressRank(h.head)
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get network traffic in rank",
@@ -47,9 +47,9 @@ func (h *helper) getNetworkEgressTraffic() (any, error) {
 func (h *helper) getNetworkEgressRank() (any, error) {
 	switch h.entityType {
 	case "hosts":
-		return cubecos.GetHostsNetworkEgressRank()
+		return cubecos.GetHostsNetworkEgressRank(h.head)
 	case "vms":
-		return cubecos.GetVmsNetworkEgressRank(h.genVmsNetworkEgressRankStmt())
+		return cubecos.GetVmsNetworkEgressRank(h.head)
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get network traffic out rank",

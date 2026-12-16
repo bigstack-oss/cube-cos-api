@@ -72,31 +72,42 @@ func getStorageHistory(r metric.Range, query string) ([]metric.TimeValue, error)
 		return nil, err
 	}
 
+	return timeValues(samples), nil
+}
+
+func timeValues(samples []prometheus.Sample) []metric.TimeValue {
 	points := make([]metric.TimeValue, 0, len(samples))
 	for _, s := range samples {
-		// 0/0 when no op ran in the step. json.Marshal rejects NaN.
-		value := s.Value
-		if osmath.IsNaN(value) || osmath.IsInf(value, 0) {
-			value = 0
-		}
-
 		points = append(points, metric.TimeValue{
 			Time:  time.LocalRFC3339(s.Time),
-			Value: math.RoundDown(value, 4),
+			Value: sampleValue(s),
 		})
 	}
 
-	return points, nil
+	return points
+}
+
+// sampleValue reads a ratio without a divisor, 0/0 when no op ran in the step, as 0:
+// json.Marshal rejects NaN.
+func sampleValue(s prometheus.Sample) float64 {
+	if osmath.IsNaN(s.Value) || osmath.IsInf(s.Value, 0) {
+		return 0
+	}
+
+	return math.RoundDown(s.Value, 4)
 }
 
 func storageRateWindow(step ostime.Duration) string {
-	window := max(step, minStorageRateWindow)
+	return promDuration(max(step, minStorageRateWindow))
+}
+
+func promDuration(d ostime.Duration) string {
 	switch {
-	case window%ostime.Hour == 0:
-		return fmt.Sprintf("%dh", window/ostime.Hour)
-	case window%ostime.Minute == 0:
-		return fmt.Sprintf("%dm", window/ostime.Minute)
+	case d%ostime.Hour == 0:
+		return fmt.Sprintf("%dh", d/ostime.Hour)
+	case d%ostime.Minute == 0:
+		return fmt.Sprintf("%dm", d/ostime.Minute)
 	default:
-		return fmt.Sprintf("%ds", window/ostime.Second)
+		return fmt.Sprintf("%ds", d/ostime.Second)
 	}
 }
