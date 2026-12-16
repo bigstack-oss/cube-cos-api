@@ -50,7 +50,7 @@ func (h *helper) getDiskUsage() (any, error) {
 func (h *helper) getDiskUsageRank() (any, error) {
 	switch h.entityType {
 	case "hosts":
-		return cubecos.GetHostsDiskUsageRank(h.genHostsStorageUsageRankStmt())
+		return cubecos.GetHostsDiskUsageRank(h.head)
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get disk usage rank",
@@ -103,7 +103,7 @@ func (h *helper) getStorageUsage() (any, error) {
 func (h *helper) getStorageUsageRank() (any, error) {
 	switch h.entityType {
 	case "vms":
-		return cubecos.GetVmsStorageUsageRank(h.genVmsStorageUsageRankStmt())
+		return cubecos.GetVmsStorageUsageRank(h.head)
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get storage usage rank",
@@ -127,7 +127,7 @@ func (h *helper) getDiskReadIops() (any, error) {
 func (h *helper) getDiskReadIopsRank() (any, error) {
 	switch h.entityType {
 	case "vms":
-		return cubecos.GetVmsDiskReadIopsRank(h.genVmsStorageIopsReadRankStmt())
+		return cubecos.GetVmsDiskReadIopsRank(h.head)
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get disk read iops rank",
@@ -151,7 +151,7 @@ func (h *helper) getDiskWriteIops() (any, error) {
 func (h *helper) getDiskWriteIopsRank() (any, error) {
 	switch h.entityType {
 	case "vms":
-		return cubecos.GetVmsDiskWriteIopsRank(h.genVmsStorageIopsWriteRankStmt())
+		return cubecos.GetVmsDiskWriteIopsRank(h.head)
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get disk write iops rank",

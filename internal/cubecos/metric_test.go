@@ -47,8 +47,7 @@ func TestHostsMemoryAverageWithoutStatsStaysZero(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// InfluxDB holds no disk row inside the query window, so the sizes stay at 0.
-// Both percent fields must stay 0 as well.
+// Without a disk size both percent fields must stay 0.
 func TestSpaceUsagePercentWithoutTotalStaysZero(t *testing.T) {
 	space := &metric.Space{}
 

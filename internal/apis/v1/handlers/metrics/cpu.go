@@ -27,7 +27,7 @@ func (h *helper) getCpuUsageSummary() (any, error) {
 	case "host":
 		return cubecos.GetHostCpuSummary(h.entityId)
 	case "hosts":
-		return cubecos.GetHostsCpuSummary(h.genHostsCpuSummaryStmt())
+		return cubecos.GetHostsCpuSummary()
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get cpu summary",
@@ -39,8 +39,12 @@ func (h *helper) getCpuUsageSummary() (any, error) {
 func (h *helper) getCpuUsageHistory() (any, error) {
 	switch h.entityType {
 	case "host":
-		stmt := h.genHostCpuUsageHistoryStmt()
-		return cubecos.GetHostCpuHistory(stmt)
+		r, err := h.genPastRange()
+		if err != nil {
+			return nil, err
+		}
+
+		return cubecos.GetHostCpuHistory(h.entityId, r)
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get cpu history",
@@ -52,11 +56,9 @@ func (h *helper) getCpuUsageHistory() (any, error) {
 func (h *helper) getCpuUsageRank() (any, error) {
 	switch h.entityType {
 	case "hosts":
-		stmt := h.genHostsCpuUsageRankStmt()
-		return cubecos.GetHostsCpuUsageRank(stmt)
+		return cubecos.GetHostsCpuUsageRank(h.head)
 	case "vms":
-		stmt := h.genVmsCpuUsageRankStmt()
-		return cubecos.GetVmsCpuUsageRank(stmt)
+		return cubecos.GetVmsCpuUsageRank(h.head)
 	default:
 		return nil, fmt.Errorf(
 			"invalid entity type(%s) to get cpu rank",

@@ -92,8 +92,8 @@ func (h *helper) parseLimit() error {
 }
 
 // note:
-// the reason to use "62m" is that to prevent some times the
-// metrics in the influxdb might not exactly match the 60 data points for 1 hour
+// the reason to use "62m" is that the metrics might not exactly match
+// the 60 data points for 1 hour
 func (h *helper) parsePast() error {
 	var err error
 	h.past, err = query.GetPast(h.c)
@@ -178,19 +178,24 @@ func (h *helper) isPastRequired() bool {
 	return found
 }
 
-func (h *helper) genTimeDuration() string {
-	if h.isPastRequired() {
-		return fmt.Sprintf("start: -%s", h.past)
+// genPastRange is the window of a host's history, which ends now.
+func (h *helper) genPastRange() (metric.Range, error) {
+	past, err := duration.Str2Duration(h.past)
+	if err != nil {
+		return metric.Range{}, fmt.Errorf("invalid 'past' duration: %s", h.past)
 	}
 
-	return fmt.Sprintf(
-		"start: %s, stop: %s",
-		h.Period.Start,
-		h.Period.Stop,
-	)
+	step, err := duration.Str2Duration(h.aggregateWindow)
+	if err != nil {
+		return metric.Range{}, fmt.Errorf("invalid 'aggregateWindow' duration: %s", h.aggregateWindow)
+	}
+
+	end := time.Now()
+	return metric.Range{Start: end.Add(-past), End: end, Step: step}, nil
 }
 
-// genStorageRange is genTimeDuration for the Prometheus-backed storage charts.
+// genStorageRange is the window of the storage charts: the past duration when the request gives
+// one, or its start and stop.
 func (h *helper) genStorageRange() (metric.Range, error) {
 	step, err := duration.Str2Duration(h.aggregateWindow)
 	if err != nil {

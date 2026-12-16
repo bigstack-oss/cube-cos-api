@@ -42,12 +42,6 @@ func StorageUsageIntervalMinutes() int {
 	return minutes
 }
 
-// StorageUsageRankMinutes is the rank lookback: two sampling intervals, so the
-// latest sample is always in range and a stopped guest agent drops out soon.
-func StorageUsageRankMinutes() int {
-	return 2 * StorageUsageIntervalMinutes()
-}
-
 // StorageUsageHistoryMinutes is the history lookback: four sampling intervals,
 // and never less than the hour the other VM metrics show.
 func StorageUsageHistoryMinutes() int {
