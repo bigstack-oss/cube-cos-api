@@ -29,6 +29,13 @@ var (
 		{
 			Version: apis.V1,
 			Method:  http.MethodGet,
+			Path:    "/events/records",
+			Func:    listEventRecords,
+			Access:  apis.AccessNode,
+		},
+		{
+			Version: apis.V1,
+			Method:  http.MethodGet,
 			Path:    "/events/predefined",
 			Func:    listPredefinedEvents,
 		},

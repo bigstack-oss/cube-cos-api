@@ -101,3 +101,19 @@ func TestGetEventFilterConditionsListsEachValueOnceOnMongo(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"x", "y"}, values)
 }
+
+func TestListEventRecordsReturnsWhatIsStoredOnMongo(t *testing.T) {
+	class := newTestClass(t,
+		eventAt(100, "component", "vip", "node", "cc1", "description", "ok"),
+		eventAt(200, "component", "vip", "node", "cc2", "description", "fixing", "detail", "10.0.0.1/24@cc2"),
+		eventAt(300, "component", "ceph", "node", "cc1", "description", "ok"),
+	)
+
+	records, err := ListEventRecords(class, bson.M{"component": "vip"}, 1)
+
+	require.NoError(t, err)
+	require.Equal(t, []bson.M{{
+		"time": "1970-01-01T00:03:20Z", "component": "vip", "node": "cc2",
+		"description": "fixing", "detail": "10.0.0.1/24@cc2",
+	}}, records)
+}
