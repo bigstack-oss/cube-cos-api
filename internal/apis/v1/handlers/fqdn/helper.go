@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,6 +37,7 @@ var ops = struct {
 	applyCluster  func(certOnly bool) (string, error)
 	restartApi    func() error
 	listNodes     func() []nodes.Node
+	sourceNodes   func() (map[string]nodes.Node, error)
 	sendToPeer    func(node nodes.Node, method, url string, body any) ([]byte, error)
 	isControlRole func(role string) bool
 }{
@@ -49,6 +51,7 @@ var ops = struct {
 	applyCluster:  cubecos.ApplyFqdnCluster,
 	restartApi:    cubecos.RestartApiSoon,
 	listNodes:     nodes.List,
+	sourceNodes:   cubecos.GetSourceNodeMap,
 	sendToPeer:    sendToPeer,
 	isControlRole: isControlRole,
 }
@@ -134,6 +137,44 @@ func requireControl() error {
 	}
 
 	return nil
+}
+
+// unlistedNodes are the cluster's nodes the node list does not have. The list stays empty until
+// its first sync, over a minute after cube-cos-api starts (a set or reset restarts it), and
+// walking it then would skip every other node without a word.
+func unlistedNodes() ([]nodes.Node, error) {
+	source, err := ops.sourceNodes()
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the cluster's nodes: %v", err)
+	}
+
+	delete(source, base.Hostname)
+	for _, n := range ops.listNodes() {
+		delete(source, n.Hostname)
+	}
+
+	return slices.SortedFunc(maps.Values(source), func(a, b nodes.Node) int {
+		return strings.Compare(a.Hostname, b.Hostname)
+	}), nil
+}
+
+// requireEveryNode refuses while the node list lacks a node that has to take the change
+func requireEveryNode() error {
+	missing, err := unlistedNodes()
+	if err != nil {
+		return err
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+
+	names := []string{}
+	for _, n := range missing {
+		names = append(names, n.Hostname)
+	}
+
+	return conflict("cube-cos-api started a moment ago and has not seen %s yet; nothing was changed, run the command again in two minutes",
+		strings.Join(names, ", "))
 }
 
 // peers are every other node, controls first: they serve the web UIs, so they move before
@@ -230,6 +271,18 @@ func collectStatus() (*deffqdn.Status, error) {
 		status.Nodes = append(status.Nodes, peerStatus(n))
 	}
 
+	missing, err := unlistedNodes()
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range missing {
+		status.Nodes = append(status.Nodes, deffqdn.Node{
+			Hostname: n.Hostname,
+			Role:     n.Role,
+			Error:    "not seen by cube-cos-api since it started",
+		})
+	}
+
 	return status, nil
 }
 
@@ -320,6 +373,10 @@ func doSwitch(c *gin.Context, name string) (string, error) {
 
 	// every node carries the FQDN, so refuse while one cannot be reached rather than leave
 	// the cluster half switched
+	err = requireEveryNode()
+	if err != nil {
+		return "", err
+	}
 	targets := peers()
 	for _, n := range targets {
 		if n.IsDown() {
@@ -410,6 +467,12 @@ func doInstall(c *gin.Context) (*deffqdn.Certificate, string, error) {
 		return nil, "", errBusy
 	}
 	defer fqdnMu.Unlock()
+
+	// every control has to reload a replacement
+	err = requireEveryNode()
+	if err != nil {
+		return nil, "", err
+	}
 
 	dir, err := writeCertificateSet(req)
 	if dir != "" {

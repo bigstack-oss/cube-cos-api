@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,12 +18,13 @@ import (
 )
 
 type rig struct {
-	t       *testing.T
-	events  []string
-	failOn  map[string]error
-	nodes   []nodes.Node
-	fqdn    string
-	restore func()
+	t        *testing.T
+	events   []string
+	failOn   map[string]error
+	nodes    []nodes.Node
+	unlisted []nodes.Node // in the cluster, not in the node list yet
+	fqdn     string
+	restore  func()
 }
 
 func newRig(t *testing.T) *rig {
@@ -54,6 +56,13 @@ func newRig(t *testing.T) *rig {
 	}
 	ops.restartApi = func() error { return ev("restart cc1") }
 	ops.listNodes = func() []nodes.Node { return r.nodes }
+	ops.sourceNodes = func() (map[string]nodes.Node, error) {
+		source := map[string]nodes.Node{"cc1": {Hostname: "cc1", Role: nodes.RoleControl}}
+		for _, n := range append(slices.Clone(r.nodes), r.unlisted...) {
+			source[n.Hostname] = n
+		}
+		return source, nil
+	}
 	ops.sendToPeer = func(n nodes.Node, method, url string, body any) ([]byte, error) {
 		e := method + " " + n.Hostname + " " + url[strings.Index(url, "/fqdn"):]
 		if req, ok := body.(deffqdn.SetReq); ok {
@@ -284,4 +293,45 @@ func TestSetNodeCommitsHere(t *testing.T) {
 		t.Errorf("code %d, want 200", code)
 	}
 	r.want("tuning cc1 cos.example.test")
+}
+
+// Right after cube-cos-api starts its node list is empty. A change must not walk that list and
+// report success for this node alone.
+func TestChangesRefusedWhileTheNodeListIsIncomplete(t *testing.T) {
+	cert := `{"certificate":"c","privateKey":"k","caCertificate":"a"}`
+	for _, tt := range []struct {
+		name, method, body, before string
+		handler                    gin.HandlerFunc
+	}{
+		{"set", http.MethodPut, `{"fqdn":"cos.example.test"}`, "verify cos.example.test", setFqdn},
+		{"reset", http.MethodDelete, ``, "", resetFqdn},
+		{"certificate", http.MethodPut, cert, "", installCertificate},
+	} {
+		r := newRig(t)
+		r.fqdn = "cos.example.test"
+		r.node("cc2", nodes.RoleControl, status.Up)
+		r.unlisted = []nodes.Node{{Hostname: "cp1", Role: nodes.RoleCompute}, {Hostname: "cc3", Role: nodes.RoleControl}}
+		code, resp := r.call(tt.handler, tt.method, tt.body, false)
+		if code != http.StatusConflict || !strings.Contains(resp["msg"].(string), "has not seen cc3, cp1 yet; nothing was changed") {
+			t.Errorf("%s: code %d msg %v, want 409 naming the nodes", tt.name, code, resp["msg"])
+		}
+		if tt.before == "" {
+			r.want()
+		} else {
+			r.want(tt.before)
+		}
+	}
+}
+
+func TestGetFqdnNamesTheNodesItCannotSeeYet(t *testing.T) {
+	r := newRig(t)
+	r.unlisted = []nodes.Node{{Hostname: "cc2", Role: nodes.RoleControl}}
+	code, resp := r.call(getFqdn, http.MethodGet, ``, false)
+	if code != http.StatusOK {
+		t.Fatalf("code %d (%v), want 200", code, resp["msg"])
+	}
+	list := resp["data"].(map[string]any)["nodes"].([]any)
+	if len(list) != 2 || list[1].(map[string]any)["hostname"] != "cc2" || list[1].(map[string]any)["error"] == nil {
+		t.Errorf("nodes %v, want cc1 and cc2 with an error", list)
+	}
 }
