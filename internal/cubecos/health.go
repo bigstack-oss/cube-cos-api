@@ -1,7 +1,6 @@
 package cubecos
 
 import (
-	"context"
 	"fmt"
 	"os/exec"
 	"slices"
@@ -11,8 +10,6 @@ import (
 	ostime "time"
 
 	"github.com/bigstack-oss/bigstack-dependency-go/pkg/aws"
-	"github.com/bigstack-oss/bigstack-dependency-go/pkg/influx"
-	"github.com/bigstack-oss/bigstack-dependency-go/pkg/wait"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/base"
 	cuberr "github.com/bigstack-oss/cube-cos-api/internal/definition/v1/errors"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/events"
@@ -20,16 +17,14 @@ import (
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/services"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/status"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/time"
-	"github.com/influxdata/influxdb-client-go/v2/api"
-	"github.com/influxdata/influxdb-client-go/v2/api/query"
 	json "github.com/json-iterator/go"
 	"github.com/mohae/deepcopy"
 	log "go-micro.dev/v5/logger"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 const (
-	healthMeasurement     = `fn: (r) => r._measurement == "health"`
-	convertValueToField   = `rowKey: ["_time","component","node","code"], columnKey: ["_field"], valueColumn: "_value"`
 	repairingCode         = 0
 	defaultAggreateWindow = 10 * ostime.Minute
 )
@@ -200,7 +195,7 @@ func RepairModule(moduleName string) error {
 
 func SyncHealthHistory() {
 	services := GetServicesToCheckHealth()
-	syncServiceHealth(&services, "24h")
+	syncServiceHealth(&services)
 	summary := genHealthSummary(services)
 	healthSummary.Swap(&summary)
 }
@@ -214,12 +209,12 @@ func GetHealthSummary() Health {
 	return *summary
 }
 
-func GetServiceHealthHistory(serviceName, duration string) []ModuleHealth {
+func GetServiceHealthHistory(serviceName string, start, stop ostime.Time) []ModuleHealth {
 	modules := ServiceToModules[serviceName]
 	statuses := []ModuleHealth{}
 
 	for _, module := range modules {
-		history, err := GetModuleHealthHistoryWithParams(module.Name, duration, health.AscSort, false)
+		history, err := GetModuleHealthHistory(module.Name, start, stop, true)
 		if err != nil {
 			continue
 		}
@@ -236,24 +231,18 @@ func GetServiceHealthHistory(serviceName, duration string) []ModuleHealth {
 	return statuses
 }
 
-func GetModuleHealthHistory(stmt string, needsAggregate bool) ([]health.Check, error) {
-	ctx, cancel := context.WithTimeout(wait.CtxSeconds(60))
-	defer cancel()
-	h := influx.GetGlobalHelper()
-	c, err := h.QueryApiClient.Query(ctx, stmt)
+// GetModuleHealthHistory returns the checks of a module from start up to stop, oldest first. With
+// needsAggregate, they are reduced to one per window.
+func GetModuleHealthHistory(module string, start, stop ostime.Time, needsAggregate bool) ([]health.Check, error) {
+	filter := EventsBetween(start, stop)
+	filter["component"] = module
+	docs, err := findEvents(eventCollection("health"), filter, options.Find().SetSort(bson.M{"time": 1}))
 	if err != nil {
-		log.Errorf("healths: failed to get query cursor(%v)", err)
+		log.Errorf("healths: failed to get the history of module %s(%v)", module, err)
 		return nil, err
 	}
 
-	defer c.Close()
-	checks := []health.Check{}
-	err = parseHealthCheck(c, &checks)
-	if err != nil {
-		log.Errorf("healths: failed to parse events from cursor(%v)", err)
-		return nil, err
-	}
-
+	checks := genHealthChecks(docs)
 	if needsAggregate {
 		checks = aggregateHealthsByTime(checks, defaultAggreateWindow)
 	}
@@ -262,45 +251,28 @@ func GetModuleHealthHistory(stmt string, needsAggregate bool) ([]health.Check, e
 	return checks, nil
 }
 
-func GetModuleHealthHistoryWithParams(module, duration, order string, onlyLast bool) ([]health.Check, error) {
-	ctx, cancel := context.WithTimeout(wait.CtxSeconds(60))
-	defer cancel()
-	stmt := GenModuleHealthHistoryQuery(module, duration, order, onlyLast)
-	h := influx.GetGlobalHelper()
-	c, err := h.QueryApiClient.Query(ctx, stmt)
+// getLastModuleCheck returns the newest check of the last 24 hours, or nil when there is none or
+// the check is still running.
+func getLastModuleCheck(module string) (*health.Check, error) {
+	now := ostime.Now()
+	filter := EventsBetween(now.Add(-time.Day), now)
+	filter["component"] = module
+	docs, err := findEvents(
+		eventCollection("health"),
+		filter,
+		options.Find().SetSort(bson.M{"time": -1}).SetLimit(1),
+	)
 	if err != nil {
-		log.Errorf("healths: failed to get query cursor(%v)", err)
+		log.Errorf("healths: failed to get the last check of module %s(%v)", module, err)
 		return nil, err
 	}
 
-	defer c.Close()
-	checks := []health.Check{}
-	err = parseHealthCheck(c, &checks)
-	if err != nil {
-		log.Errorf("healths: failed to parse events from cursor(%v)", err)
-		return nil, err
+	checks := genHealthChecks(docs)
+	if len(checks) == 0 {
+		return nil, nil
 	}
 
-	checks = aggregateHealthsByTime(checks, defaultAggreateWindow)
-	setUnhealthLogUrl(&checks)
-	return checks, nil
-}
-
-func GenModuleHealthHistoryQuery(moduleName, past, order string, onlyLast bool) string {
-	query := influx.Query{}
-	query.Bucket("events").
-		Range(genTimeDuration(past)).
-		Filter(healthMeasurement).
-		Filter(genModuleFilter(moduleName)).
-		Pivot(convertValueToField).
-		Group("").
-		Sort(order)
-
-	if onlyLast {
-		query.Limit("n: 1")
-	}
-
-	return query.String()
+	return &checks[0], nil
 }
 
 func GetServicesToCheckHealth() []services.Service {
@@ -446,59 +418,48 @@ func pickFixingOrOkOrNg(group []health.Check) health.Check {
 	return check
 }
 
-func genModuleFilter(modulName string) string {
-	return fmt.Sprintf(`fn: (r) => r.component == "%s"`, modulName)
-}
-
-func genTimeDuration(past string) string {
-	return fmt.Sprintf("start: -%s", past)
-}
-
-func parseHealthCheck(c *api.QueryTableResult, checks *[]health.Check) error {
-	for c.Next() {
-		check := genHealthCheckByRecord(c.Record())
+func genHealthChecks(docs []bson.M) []health.Check {
+	checks := []health.Check{}
+	for _, doc := range docs {
+		check := genHealthCheck(doc)
 		if check.Status == status.Checking {
 			continue
 		}
 
-		*checks = append(*checks, check)
-	}
-	if c.Err() != nil {
-		return c.Err()
+		checks = append(checks, check)
 	}
 
-	return nil
+	return checks
 }
 
-func genHealthCheckByRecord(record *query.FluxRecord) health.Check {
+func genHealthCheck(doc bson.M) health.Check {
 	healthCheck := health.Check{
-		Time:     parseTime(record),
-		Hostname: parseNode(record),
-		Status:   parseHealthResult(record),
+		Time:     time.RFC3339ZNano(eventTime(doc)),
+		Hostname: parseNode(doc),
+		Status:   parseHealthResult(doc),
 	}
 
-	syncStatusDetails(record, &healthCheck)
+	syncStatusDetails(doc, &healthCheck)
 	return healthCheck
 }
 
-func syncStatusDetails(record *query.FluxRecord, check *health.Check) {
+func syncStatusDetails(doc bson.M, check *health.Check) {
 	if !check.IsNg() {
 		return
 	}
 
 	check.Error = &health.Error{
-		Type:        fmt.Sprintf("%s failure", record.ValueByKey("component").(string)),
-		Reason:      record.ValueByKey("description").(string),
-		Description: fmt.Sprintf("there's a failure was detected from node %s, please see the detail or log to know more", record.ValueByKey("node").(string)),
-		Details:     parseDetails(record),
-		Nodes:       parseNodes(record),
-		Log:         parseLog(record),
+		Type:        fmt.Sprintf("%s failure", eventText(doc, "component")),
+		Reason:      eventText(doc, "description"),
+		Description: fmt.Sprintf("there's a failure was detected from node %s, please see the detail or log to know more", eventText(doc, "node")),
+		Details:     strings.ReplaceAll(eventText(doc, "detail"), ";", "\n"),
+		Nodes:       parseNodes(doc),
+		Log:         eventText(doc, "log"),
 	}
 }
 
-func parseHealthResult(record *query.FluxRecord) string {
-	val := record.ValueByKey("description")
-	desc, ok := val.(string)
+func parseHealthResult(doc bson.M) string {
+	desc, ok := doc["description"].(string)
 	if !ok {
 		return status.Ng
 	}
@@ -506,18 +467,18 @@ func parseHealthResult(record *query.FluxRecord) string {
 	return desc
 }
 
-func syncServiceHealth(services *[]services.Service, duration string) {
+func syncServiceHealth(services *[]services.Service) {
 	for s, service := range *services {
 		service.SetOk()
 
 		for m, module := range service.Modules {
-			history, err := GetModuleHealthHistoryWithParams(module.Name, duration, health.DescSort, true)
+			check, err := getLastModuleCheck(module.Name)
 			if err != nil {
 				continue
 			}
 
 			module.SetOk()
-			if isLastCheckUnhealthy(history) {
+			if check != nil && check.IsNg() {
 				module.SetUnhealthyStatus()
 				service.ConvergeUnhealthyStatus(module.Name)
 			}
@@ -578,62 +539,22 @@ func syncRepairingStatus(health *Health, services *[]services.Service) {
 	}
 }
 
-func isLastCheckUnhealthy(history []health.Check) bool {
-	if len(history) == 0 {
-		return false
-	}
-
-	lastCheck := history[len(history)-1]
-	return lastCheck.IsNg()
-}
-
-func parseDetails(record *query.FluxRecord) string {
-	details := record.ValueByKey("detail")
-	val, ok := details.(string)
-	if !ok {
-		return ""
-	}
-
-	return strings.ReplaceAll(val, `;`, "\n")
-}
-
-func parseTime(record *query.FluxRecord) string {
-	date, err := ostime.Parse(events.TimeLayout, record.Time().Local().String())
-	if err != nil {
-		log.Debugf("healths: failed to parse date from record(%v)", err)
-	}
-
-	return time.RFC3339ZNano(date)
-}
-
-func parseNodes(record *query.FluxRecord) []string {
-	node := record.ValueByKey("node")
-	val, ok := node.(string)
+func parseNodes(doc bson.M) []string {
+	node, ok := doc["node"].(string)
 	if !ok {
 		return []string{}
 	}
 
-	return []string{val}
+	return []string{node}
 }
 
-func parseNode(record *query.FluxRecord) string {
-	node := record.ValueByKey("node")
-	val, ok := node.(string)
+func parseNode(doc bson.M) string {
+	node, ok := doc["node"].(string)
 	if !ok {
 		return "unknown"
 	}
 
-	return val
-}
-
-func parseLog(record *query.FluxRecord) string {
-	log := record.ValueByKey("log")
-	val, ok := log.(string)
-	if !ok {
-		return ""
-	}
-
-	return val
+	return node
 }
 
 // note:

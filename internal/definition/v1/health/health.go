@@ -11,9 +11,6 @@ const (
 	Module              = "healths"
 	RepairingCollection = "repairing"
 	repair              = "repair"
-
-	AscSort  = `columns: ["_time"], desc: false`
-	DescSort = `columns: ["_time"], desc: true`
 )
 
 var (

@@ -32,12 +32,8 @@ func (h *helper) parseSummaryParams() error {
 		return err
 	}
 
-	h.past, err = queries.GetPast(h.c)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	_, err = queries.GetPast(h.c)
+	return err
 }
 
 func (h *helper) parseServiceHealthParams() error {
@@ -47,18 +43,9 @@ func (h *helper) parseServiceHealthParams() error {
 		return err
 	}
 
-	h.past, err = queries.GetPast(h.c)
+	_, _, err = queries.GetTimeRange(h.c)
 	if err != nil {
 		return err
-	}
-
-	h.period, err = queries.GetPeriod(h.c)
-	if err != nil {
-		return err
-	}
-
-	if queries.ArePeriodAndPastEmpty(h.c) {
-		h.past = "24h"
 	}
 
 	h.serviceType = h.c.Param("serviceType")
@@ -81,18 +68,9 @@ func (h *helper) parseModuleHealthParams() error {
 		return err
 	}
 
-	h.past, err = queries.GetPast(h.c)
+	_, _, err = queries.GetTimeRange(h.c)
 	if err != nil {
 		return err
-	}
-
-	h.period, err = queries.GetPeriod(h.c)
-	if err != nil {
-		return err
-	}
-
-	if queries.ArePeriodAndPastEmpty(h.c) {
-		h.past = "24h"
 	}
 
 	h.serviceType = h.c.Param("serviceType")
