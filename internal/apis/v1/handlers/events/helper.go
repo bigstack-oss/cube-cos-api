@@ -7,9 +7,9 @@ import (
 	"github.com/bigstack-oss/cube-cos-api/internal/cubecos"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/events"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/pages"
-	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/time"
 	"github.com/gin-gonic/gin"
 	log "go-micro.dev/v5/logger"
+	"go.mongodb.org/mongo-driver/bson"
 )
 
 type helper struct {
@@ -31,9 +31,6 @@ type helper struct {
 	instances  []string
 	keyword    string
 
-	period *time.Period
-	past   string
-
 	page  *pages.Page
 	limit int
 
@@ -46,8 +43,12 @@ func initHelper(c *gin.Context, handler string) (*helper, error) {
 }
 
 func (h *helper) listEvents() (*data, error) {
-	stmt := h.genListingStmt()
-	events, err := cubecos.ListEvents(stmt)
+	filter, err := h.genListingFilter()
+	if err != nil {
+		return nil, err
+	}
+
+	events, err := cubecos.ListEvents(h.eventType, filter, 0)
 	if err != nil {
 		log.Errorf("events(%s): failed to get events: %v", h.reqId, err)
 		return nil, err
@@ -97,8 +98,7 @@ func (h *helper) listPredefinedEvents() ([]predefinedEvent, error) {
 }
 
 func (h *helper) listEventAbstract() (*data, error) {
-	stmt := h.genAbstractStmt()
-	events, err := cubecos.ListEvents(stmt)
+	events, err := cubecos.ListEvents(h.eventType, bson.M{}, h.limit)
 	if err != nil {
 		log.Errorf("events(%s): failed to get events: %v", h.reqId, err)
 		return nil, err
@@ -114,13 +114,13 @@ func (h *helper) listEventAbstract() (*data, error) {
 }
 
 func (h *helper) getEventRank() (*data, error) {
-	stmt, err := h.genRankStmt()
+	filter, columns, err := h.genRankFilter()
 	if err != nil {
 		log.Errorf("events(%s): %v", h.reqId, err)
 		return nil, err
 	}
 
-	rank, err := cubecos.GetEventRank(stmt)
+	rank, err := cubecos.GetEventRank(h.eventType, filter, columns, h.limit)
 	if err != nil {
 		log.Errorf("events(%s): failed to get events: %v", h.reqId, err)
 		return nil, err
@@ -136,32 +136,38 @@ func (h *helper) getEventRank() (*data, error) {
 }
 
 func (h *helper) getEventFilterConditions() *events.Filter {
-	systemCategories, err := cubecos.GetEventFilterConditions(h.genFilterConditionStmt("system", "category"))
+	filter, err := h.genTimeFilter()
+	if err != nil {
+		log.Errorf("events(%s): failed to get the time range: %v", h.reqId, err)
+		return &events.Filter{}
+	}
+
+	systemCategories, err := cubecos.GetEventFilterConditions("system", "category", filter)
 	if err != nil {
 		log.Errorf("events(%s): failed to get system categories: %v", h.reqId, err)
 	}
 
-	systemSeverities, err := cubecos.GetEventFilterConditions(h.genFilterConditionStmt("system", "severity"))
+	systemSeverities, err := cubecos.GetEventFilterConditions("system", "severity", filter)
 	if err != nil {
 		log.Errorf("events(%s): failed to get system severities: %v", h.reqId, err)
 	}
 
-	hostCategories, err := cubecos.GetEventFilterConditions(h.genFilterConditionStmt("host", "category"))
+	hostCategories, err := cubecos.GetEventFilterConditions("host", "category", filter)
 	if err != nil {
 		log.Errorf("events(%s): failed to get host categories: %v", h.reqId, err)
 	}
 
-	hostnames, err := cubecos.GetEventFilterConditions(h.genFilterConditionStmt("host", "host"))
+	hostnames, err := cubecos.GetEventFilterConditions("host", "host", filter)
 	if err != nil {
 		log.Errorf("events(%s): failed to get host names: %v", h.reqId, err)
 	}
 
-	instanceCategories, err := cubecos.GetEventFilterConditions(h.genFilterConditionStmt("instance", "category"))
+	instanceCategories, err := cubecos.GetEventFilterConditions("instance", "category", filter)
 	if err != nil {
 		log.Errorf("events(%s): failed to get instance categories: %v", h.reqId, err)
 	}
 
-	instanceIds, err := cubecos.GetEventFilterConditions(h.genFilterConditionStmt("instance", "instance"))
+	instanceIds, err := cubecos.GetEventFilterConditions("instance", "instance", filter)
 	if err != nil {
 		log.Errorf("events(%s): failed to get instances: %v", h.reqId, err)
 	}

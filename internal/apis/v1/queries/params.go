@@ -151,6 +151,37 @@ func GetPastTime(c *gin.Context) (string, error) {
 	return time.LocalRFC3339(t), nil
 }
 
+// GetTimeRange is the window the request asks for: the 'past' duration, or its 'start' and 'stop',
+// or the last 24 hours when it gives none of them. A window that ends now moves on with every
+// call, which is what keeps a watched list up to date.
+func GetTimeRange(c *gin.Context) (start, stop ostime.Time, err error) {
+	period, err := GetPeriod(c)
+	if err != nil {
+		return start, stop, err
+	}
+
+	past, err := GetPast(c)
+	if err != nil {
+		return start, stop, err
+	}
+
+	if past == "" && IsPeriodRequired(c) {
+		// GetPeriod has parsed both
+		start, _ = ostime.Parse(time.FormatRFC3339, period.Start)
+		stop, _ = ostime.Parse(time.FormatRFC3339, period.Stop)
+		return start, stop, nil
+	}
+
+	window := time.Day
+	if past != "" {
+		// GetPast has parsed it
+		window, _ = duration.Str2Duration(past)
+	}
+
+	now := ostime.Now()
+	return now.Add(-window), now, nil
+}
+
 func GetAggregation(c *gin.Context) (bool, error) {
 	query := c.DefaultQuery("aggregate", "false")
 	aggregation, err := strconv.ParseBool(query)

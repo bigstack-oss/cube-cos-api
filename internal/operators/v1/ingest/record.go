@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	definition "github.com/bigstack-oss/cube-cos-api/internal/definition/v1/events"
 	protocol "github.com/influxdata/line-protocol"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -14,7 +15,7 @@ import (
 
 // Database holds one collection per event class. cubecos (config_mongodb) creates the database,
 // its collections and their TTL indexes on the record time.
-const Database = "events"
+const Database = definition.Database
 
 // classes are the measurements the ingest stores, each in the collection of the same name.
 var classes = map[string]bool{
