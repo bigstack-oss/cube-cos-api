@@ -16,7 +16,7 @@ jobs:
         with:
           submodules: true
       - name: Generate API docs
-        uses: mikefarah/yq@f2944b823f84906a127dbd29e4c2a3e60c4e550e # v4.54.3
+        uses: mikefarah/yq@c445872bc57a912fb752f753abb620fd249f8f09 # v4.55.1
         with:
           cmd: yq -o=json -I=4 api/cube-cos-openapi/docs.yaml > api/docs.json
       - name: Install Golang
@@ -34,7 +34,7 @@ jobs:
         with:
           submodules: true
       - name: Generate API docs
-        uses: mikefarah/yq@f2944b823f84906a127dbd29e4c2a3e60c4e550e # v4.54.3
+        uses: mikefarah/yq@c445872bc57a912fb752f753abb620fd249f8f09 # v4.55.1
         with:
           cmd: yq -o=json -I=4 api/cube-cos-openapi/docs.yaml > api/docs.json
       - name: Install Golang
