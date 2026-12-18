@@ -151,15 +151,18 @@ func TestSetFqdnNeedsCertificateCoveringIt(t *testing.T) {
 	r.want("verify cos.example.test")
 }
 
-func TestSetFqdnRefusesWhileANodeIsDown(t *testing.T) {
-	r := newRig(t)
-	r.node("cc2", nodes.RoleControl, status.Up)
-	r.node("cp1", nodes.RoleCompute, status.Down)
-	code, _ := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
-	if code != http.StatusConflict {
-		t.Errorf("code %d, want 409", code)
+// A syncing node has not answered cube-cos-api yet, so it is refused like one that is down.
+func TestSetFqdnRefusesWhileANodeIsNotUp(t *testing.T) {
+	for _, st := range []string{status.Down, status.Syncing} {
+		r := newRig(t)
+		r.node("cc2", nodes.RoleControl, status.Up)
+		r.node("cp1", nodes.RoleCompute, st)
+		code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
+		if code != http.StatusConflict || !strings.Contains(resp["msg"].(string), "node cp1 is "+st+"; ") {
+			t.Errorf("%s: code %d msg %v, want 409 naming cp1", st, code, resp["msg"])
+		}
+		r.want("verify cos.example.test")
 	}
-	r.want("verify cos.example.test")
 }
 
 func TestSetFqdnSwitchesEveryNodeThenTheCluster(t *testing.T) {
@@ -185,6 +188,30 @@ func TestSetFqdnSwitchesEveryNodeThenTheCluster(t *testing.T) {
 		"PUT cp1 /fqdn/node/api",
 		"restart cc1",
 	)
+}
+
+// The last step says every node restarts only when every node was told to.
+func TestSetFqdnNamesTheNodesWhoseApiWasNotRestarted(t *testing.T) {
+	for _, tt := range []struct {
+		failOn []string
+		last   string
+	}{
+		{nil, "fqdn: cube-cos-api restarts on every node"},
+		{[]string{"PUT cc2 /fqdn/node/api", "restart cc1"},
+			"fqdn: cube-cos-api restarts on every node but cc2, cc1; run systemctl restart cube-cos-api there"},
+	} {
+		r := newRig(t)
+		r.node("cc2", nodes.RoleControl, status.Up)
+		r.node("cp1", nodes.RoleCompute, status.Up)
+		for _, e := range tt.failOn {
+			r.failOn[e] = errors.New("connection refused")
+		}
+		code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
+		data, _ := resp["data"].(map[string]any)
+		if code != http.StatusOK || data == nil || !strings.HasSuffix(data["output"].(string), "\n"+tt.last) {
+			t.Errorf("failing %v: code %d data %v, want 200 ending with %q", tt.failOn, code, resp["data"], tt.last)
+		}
+	}
 }
 
 func TestSetFqdnStopsAtTheFirstNodeThatFails(t *testing.T) {

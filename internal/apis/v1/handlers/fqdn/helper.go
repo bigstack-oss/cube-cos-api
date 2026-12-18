@@ -379,8 +379,9 @@ func doSwitch(c *gin.Context, name string) (string, error) {
 	}
 	targets := peers()
 	for _, n := range targets {
-		if n.IsDown() {
-			return "", conflict("node %s is down; every node takes the FQDN, nothing was changed", n.Hostname)
+		// a syncing node has not answered cube-cos-api yet, so it may not take the change either
+		if !n.IsUp() {
+			return "", conflict("node %s is %s; every node takes the FQDN, nothing was changed", n.Hostname, n.Status)
 		}
 	}
 
@@ -417,24 +418,36 @@ func doSwitch(c *gin.Context, name string) (string, error) {
 	}
 
 	// the public host, the SAML SP and the links are read when the API starts
-	restartApis(c, targets)
-	steps = append(steps, "fqdn: cube-cos-api restarts on every node")
+	failed := restartApis(c, targets)
+	if len(failed) == 0 {
+		steps = append(steps, "fqdn: cube-cos-api restarts on every node")
+	} else {
+		steps = append(steps, fmt.Sprintf(
+			"fqdn: cube-cos-api restarts on every node but %s; run systemctl restart cube-cos-api there",
+			strings.Join(failed, ", ")))
+	}
 
 	return strings.Join(steps, "\n"), nil
 }
 
-func restartApis(c *gin.Context, targets []nodes.Node) {
+// restartApis returns the nodes whose cube-cos-api could not be told to restart
+func restartApis(c *gin.Context, targets []nodes.Node) []string {
+	failed := []string{}
 	for _, n := range targets {
 		_, err := ops.sendToPeer(n, http.MethodPut, n.FqdnNodeApiUrl(), nil)
 		if err != nil {
 			log.Errorf("fqdn(%s): restarting cube-cos-api on %s: %v", reqId(c), n.Hostname, err)
+			failed = append(failed, n.Hostname)
 		}
 	}
 
 	err := ops.restartApi()
 	if err != nil {
 		log.Errorf("fqdn(%s): restarting cube-cos-api here: %v", reqId(c), err)
+		failed = append(failed, base.Hostname)
 	}
+
+	return failed
 }
 
 func installCertificate(c *gin.Context) {
