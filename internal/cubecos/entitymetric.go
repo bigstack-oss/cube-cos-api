@@ -176,6 +176,48 @@ func GetHostsCpuSummary() (*metric.Compute, error) {
 	}, nil
 }
 
+// GetHostsMemoryUsageSummary sums the memory of the cluster's hosts and averages their usage. It
+// reads Prometheus, as GetHostsCpuSummary does, instead of asking each node's API in turn: a node
+// whose API was down cost every call the client's retries and dropped out of the sum.
+func GetHostsMemoryUsageSummary() (*metric.Space, error) {
+	total, err := queryValue(`sum(node_memory_MemTotal_bytes{job="node"})`)
+	if err != nil {
+		return nil, err
+	}
+	if total == 0 {
+		return &metric.Space{}, nil
+	}
+
+	used, err := queryValue("sum(" + fmt.Sprintf(hostMemoryUsed, "") + ")")
+	if err != nil {
+		return nil, err
+	}
+
+	usedPercent, err := queryValue("avg(" + hostMemoryUsage.query("") + ")")
+	if err != nil {
+		return nil, err
+	}
+
+	const mib = 1024 * 1024
+	return &metric.Space{
+		TotalMiB:    math.RoundDown(total/mib, 4),
+		UsedMiB:     math.RoundDown(used/mib, 4),
+		FreeMiB:     math.RoundDown((total-used)/mib, 4),
+		UsedPercent: math.RoundDown(usedPercent, 4),
+		FreePercent: math.RoundDown(100-usedPercent, 4),
+	}, nil
+}
+
+// queryValue is the value of an instant query that aggregates to one series, 0 without one.
+func queryValue(query string) (float64, error) {
+	series, err := prometheus.Query(query)
+	if err != nil || len(series) == 0 {
+		return 0, err
+	}
+
+	return lastValue(series[0]), nil
+}
+
 func GetHostCpuHistory(hostname string, r metric.Range) (*metric.History, error) {
 	return getHostHistory(r, "percentage", hostCpuUsage.query(matchLabel("host", hostname)))
 }

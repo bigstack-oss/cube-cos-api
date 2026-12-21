@@ -227,21 +227,6 @@ func GetHostCpuSummary(hostname string) (*metric.Compute, error) {
 	}, nil
 }
 
-func GetHostsMemoryUsageSummary() (*metric.Space, error) {
-	usages := []metric.Space{}
-	for _, node := range nodes.List() {
-		usage, err := GetHostMemoryUsageSummary(node.Hostname)
-		if err != nil {
-			continue
-		}
-
-		usages = append(usages, *usage)
-	}
-
-	stat := GetHostsMemoryAverage(usages)
-	return &stat, nil
-}
-
 func GetHostMemoryUsageSummary(hostname string) (*metric.Space, error) {
 	if !nodes.IsLocal(hostname) {
 		return askPeerNodeForMemorySummary(hostname)

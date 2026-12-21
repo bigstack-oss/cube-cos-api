@@ -192,3 +192,36 @@ func TestHostsCpuSummaryAveragesTheHosts(t *testing.T) {
 	require.Equal(t, `avg(100 - cpu_usage_idle{job="telegraf",cpu="cpu-total"})`, *instant)
 	require.Equal(t, &metric.Compute{UsedPercent: 25.5, FreePercent: 74.5}, summary)
 }
+
+func TestHostsMemorySummarySumsTheHostsFromPrometheus(t *testing.T) {
+	const (
+		total = `sum(node_memory_MemTotal_bytes{job="node"})`
+		used  = `sum((node_memory_MemTotal_bytes{job="node"} - node_memory_MemAvailable_bytes{job="node"}))`
+		usage = `avg(100 * (node_memory_MemTotal_bytes{job="node"} - node_memory_MemAvailable_bytes{job="node"})` +
+			` / node_memory_MemTotal_bytes{job="node"})`
+	)
+	values := map[string]string{total: "100663296", used: "73400320", usage: "72.5"} // 96 MiB, 70 MiB
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("query")
+		asked = append(asked, q)
+		_, _ = w.Write([]byte(`{"status":"success","data":{"result":[{"metric":{},"value":[60,"` + values[q] + `"]}]}}`))
+	}))
+	t.Cleanup(srv.Close)
+	prometheus.NewGlobalClient(srv.URL)
+
+	summary, err := GetHostsMemoryUsageSummary()
+
+	require.NoError(t, err)
+	require.Equal(t, []string{total, used, usage}, asked)
+	require.Equal(t, &metric.Space{TotalMiB: 96, UsedMiB: 70, FreeMiB: 26, UsedPercent: 72.5, FreePercent: 27.5}, summary)
+}
+
+func TestHostsMemorySummaryWithoutHostsIsEmpty(t *testing.T) {
+	rankServer(t, "", "")
+
+	summary, err := GetHostsMemoryUsageSummary()
+
+	require.NoError(t, err)
+	require.Equal(t, &metric.Space{}, summary)
+}
