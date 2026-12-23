@@ -1,4 +1,4 @@
-FROM golang:1.26.11-bookworm
+FROM golang:1.27.5-bookworm
 
 ENV USER=jenkins UID=1000 GID=1000
 
