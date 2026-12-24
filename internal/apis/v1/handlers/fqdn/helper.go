@@ -110,8 +110,8 @@ func setErr(c *gin.Context, err error, data any) {
 	c.JSON(code, resp)
 }
 
-// isForwarded is true for a request another control sent to this node. Every route here is
-// node-only, so the router has already checked the node token.
+// isForwarded is true for a request another control sent to this node. Only the /fqdn/node
+// endpoints check it, and they are node-only, so the router has already checked the node token.
 func isForwarded(c *gin.Context) bool {
 	return c.GetHeader(nodes.ForwardedHeader) != ""
 }

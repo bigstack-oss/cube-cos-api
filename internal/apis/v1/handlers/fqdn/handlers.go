@@ -8,42 +8,44 @@ import (
 
 // Serving the web UIs on an FQDN (cubesys.fqdn).
 //
-// The CLI on a control node (cluster> fqdn) calls the first four with the node token. The
-// control it reaches applies the change on itself, then on every other node one at a time
-// through the /fqdn/node endpoints, then runs the cluster-wide part once: Keycloak's hostname,
-// the SAML clients, Rancher, the ceph dashboard. Each node keeps the FQDN as a hex_config
-// tuning, so it is applied again when the node bootstraps.
+// The first four are called by the CLI on a control node (cluster> fqdn) with the node token,
+// and by the COS UI for a cluster admin (#2571). The control it reaches applies the change on
+// itself, then on every other node one at a time through the /fqdn/node endpoints, then runs
+// the cluster-wide part once: Keycloak's hostname, the SAML clients, Rancher, the ceph
+// dashboard. Each node keeps the FQDN as a hex_config tuning, so it is applied again when the
+// node bootstraps.
 //
-// Every route is for nodes only: changing the FQDN or installing a private key is taken from
-// the CLI on a node or from a peer, never from a user, so the router refuses anyone else.
+// Changing the FQDN or installing a private key is for cluster admins and nodes only, so the
+// router refuses anyone else on the first four. The /fqdn/node endpoints are for nodes only: a
+// control calls them on its peers, never a user.
 var Handlers = []apis.Handler{
 	{
 		Version: apis.V1,
 		Method:  http.MethodGet,
 		Path:    "/fqdn",
 		Func:    getFqdn,
-		Access:  apis.AccessNode,
+		Access:  apis.AccessAdmin,
 	},
 	{
 		Version: apis.V1,
 		Method:  http.MethodPut,
 		Path:    "/fqdn",
 		Func:    setFqdn,
-		Access:  apis.AccessNode,
+		Access:  apis.AccessAdmin,
 	},
 	{
 		Version: apis.V1,
 		Method:  http.MethodDelete,
 		Path:    "/fqdn",
 		Func:    resetFqdn,
-		Access:  apis.AccessNode,
+		Access:  apis.AccessAdmin,
 	},
 	{
 		Version: apis.V1,
 		Method:  http.MethodPut,
 		Path:    "/fqdn/certificate",
 		Func:    installCertificate,
-		Access:  apis.AccessNode,
+		Access:  apis.AccessAdmin,
 	},
 	{
 		Version: apis.V1,

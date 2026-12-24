@@ -109,12 +109,16 @@ func (r *rig) want(events ...string) {
 	}
 }
 
-// The router refuses every caller but a node before a handler runs: the CLI on a control node,
-// or a control forwarding to another node.
-func TestEveryRouteIsNodeOnly(t *testing.T) {
+// The router takes the first four from a cluster admin (the COS UI) or a node (the CLI on a
+// control node), and the /fqdn/node endpoints from a node only: a control calling its peers.
+func TestRouteAccess(t *testing.T) {
 	for _, h := range Handlers {
-		if h.Access != apis.AccessNode {
-			t.Errorf("%s %s: access %d, want apis.AccessNode", h.Method, h.Path, h.Access)
+		want := apis.AccessAdmin
+		if strings.HasPrefix(h.Path, "/fqdn/node") {
+			want = apis.AccessNode
+		}
+		if h.Access != want {
+			t.Errorf("%s %s: access %d, want %d", h.Method, h.Path, h.Access, want)
 		}
 	}
 }
