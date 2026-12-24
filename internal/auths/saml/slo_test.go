@@ -585,6 +585,32 @@ func TestAuthRequestHonoursKeycloakSignOut(t *testing.T) {
 	require.True(t, reached)
 }
 
+// After an FQDN switch cube-cos-api restarts on the new public host, so a cos_token issued
+// before it names the old host as audience and issuer. That is a session to start again, and
+// the UI goes back to the login only on a 401.
+func TestAuthRequestSendsASessionFromTheOldHostToTheLogin(t *testing.T) {
+	f := newSloFixture(t)
+	cookie := f.cookie(t, testSession)
+
+	root, err := url.Parse("https://cos.example.com:443")
+	require.NoError(t, err)
+	SpAuth, err = samlsp.New(samlsp.Options{
+		CookieName:         "cos_token",
+		EntityID:           root.String() + "/saml/metadata",
+		URL:                *root,
+		DefaultRedirectURI: "/",
+		Key:                f.sp.key,
+		Certificate:        f.sp.cert,
+		IDPMetadata:        testIdpMetadata(t, f.idp),
+		SignRequest:        true,
+	})
+	require.NoError(t, err)
+
+	w, reached := authRequest(cookie)
+	require.False(t, reached)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+}
+
 type fakeLister struct {
 	mu      sync.Mutex
 	ids     map[string]struct{}

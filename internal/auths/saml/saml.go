@@ -231,7 +231,7 @@ func AuthRequest(c *gin.Context) {
 		if err != nil {
 			log.Errorf("auth: failed to delete ended COS UI session(%v)", err)
 		}
-	} else if err != samlsp.ErrNoSession {
+	} else if !errors.Is(err, samlsp.ErrNoSession) {
 		SpAuth.OnError(c.Writer, c.Request, err)
 		c.Abort()
 		return
