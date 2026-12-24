@@ -11,12 +11,16 @@ import (
 	"strings"
 	ostime "time"
 
+	bsmongo "github.com/bigstack-oss/bigstack-dependency-go/pkg/mongo"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/base"
 	defErrors "github.com/bigstack-oss/cube-cos-api/internal/definition/v1/errors"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/fqdn"
 	"github.com/bigstack-oss/cube-cos-api/internal/definition/v1/tunings"
 	json "github.com/json-iterator/go"
 	log "go-micro.dev/v5/logger"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 // GetFqdn returns cubesys.fqdn, the name the web UIs are served on, or "" when none is set.
@@ -208,4 +212,34 @@ func RestartApiSoon() error {
 	}
 
 	return nil
+}
+
+// LoadFqdnSwitch returns the cluster's last switch, or nil before the first one.
+func LoadFqdnSwitch() (*fqdn.Switch, error) {
+	doc, err := bsmongo.GetGlobalHelper().Get(fqdn.Db, fqdn.SwitchCollection, bson.M{"_id": fqdn.LastSwitchDocId})
+	if err != nil {
+		return nil, err
+	}
+
+	sw := &fqdn.Switch{}
+	err = doc.Decode(sw)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return sw, nil
+}
+
+// SaveFqdnSwitch replaces the cluster's last switch with sw.
+func SaveFqdnSwitch(sw fqdn.Switch) error {
+	return bsmongo.GetGlobalHelper().UpdateOne(
+		fqdn.Db,
+		fqdn.SwitchCollection,
+		bson.M{"_id": fqdn.LastSwitchDocId},
+		bson.M{"$set": sw},
+		options.Update().SetUpsert(true),
+	)
 }

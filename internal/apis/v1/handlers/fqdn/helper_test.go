@@ -24,6 +24,8 @@ type rig struct {
 	nodes    []nodes.Node
 	unlisted []nodes.Node // in the cluster, not in the node list yet
 	fqdn     string
+	sw       *deffqdn.Switch  // the record in MongoDB
+	saved    []deffqdn.Switch // every write of it, in order
 	restore  func()
 }
 
@@ -73,6 +75,18 @@ func newRig(t *testing.T) *rig {
 		}
 		return []byte(`{"data":{"hostname":"` + n.Hostname + `"}}`), nil
 	}
+	ops.loadSwitch = func() (*deffqdn.Switch, error) {
+		if r.sw == nil {
+			return nil, nil
+		}
+		sw := *r.sw
+		return &sw, nil
+	}
+	ops.saveSwitch = func(sw deffqdn.Switch) error {
+		r.sw = &sw
+		r.saved = append(r.saved, sw)
+		return nil
+	}
 
 	stage := certStageDir
 	certStageDir = t.TempDir()
@@ -100,6 +114,15 @@ func (r *rig) call(h gin.HandlerFunc, method, body string, forwarded bool) (int,
 	resp := map[string]any{}
 	_ = json.Unmarshal(w.Body.Bytes(), &resp)
 	return w.Code, resp
+}
+
+// states are the states the switch was written with, in order
+func (r *rig) states() string {
+	s := []string{}
+	for _, sw := range r.saved {
+		s = append(s, sw.State)
+	}
+	return strings.Join(s, ",")
 }
 
 func (r *rig) want(events ...string) {
@@ -364,5 +387,136 @@ func TestGetFqdnNamesTheNodesItCannotSeeYet(t *testing.T) {
 	list := resp["data"].(map[string]any)["nodes"].([]any)
 	if len(list) != 2 || list[1].(map[string]any)["hostname"] != "cc2" || list[1].(map[string]any)["error"] == nil {
 		t.Errorf("nodes %v, want cc1 and cc2 with an error", list)
+	}
+}
+
+// A switch is recorded once its checks passed, and recorded as succeeded before the API
+// restarts: this node's own restart ends the request, and the caller learns the outcome from
+// GET /fqdn.
+func TestSetFqdnRecordsTheSwitchBeforeTheRestart(t *testing.T) {
+	r := newRig(t)
+	r.node("cc2", nodes.RoleControl, status.Up)
+	atRestart := ""
+	restart := ops.restartApi
+	ops.restartApi = func() error {
+		atRestart = r.sw.State
+		return restart()
+	}
+
+	code, resp := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
+	if code != http.StatusOK {
+		t.Fatalf("code %d (%v), want 200", code, resp["msg"])
+	}
+	if r.states() != "running,succeeded" || atRestart != deffqdn.SwitchSucceeded {
+		t.Errorf("states %q, %q at the restart; want running,succeeded and succeeded", r.states(), atRestart)
+	}
+	sw := r.sw
+	if sw.Fqdn != "cos.example.test" || sw.Node != "cc1" || sw.Id == "" || sw.Message != "" ||
+		sw.StartedAt == "" || sw.FinishedAt == "" ||
+		!strings.HasSuffix(sw.Output, "\nfqdn: cube-cos-api restarts on every node") {
+		t.Errorf("switch %+v", *sw)
+	}
+}
+
+// The APIs that could not be told to restart are written over the optimistic last line.
+func TestSetFqdnRecordsTheApisItCouldNotRestart(t *testing.T) {
+	r := newRig(t)
+	r.node("cc2", nodes.RoleControl, status.Up)
+	r.failOn["PUT cc2 /fqdn/node/api"] = errors.New("connection refused")
+	r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
+	if r.states() != "running,succeeded,succeeded" ||
+		!strings.HasSuffix(r.sw.Output, "every node but cc2; run systemctl restart cube-cos-api there") {
+		t.Errorf("states %q output %q", r.states(), r.sw.Output)
+	}
+}
+
+func TestSetFqdnRecordsWhereItFailed(t *testing.T) {
+	for _, tt := range []struct {
+		failOn, msg, output string
+	}{
+		{"sync cert", "nothing else was changed", ""},
+		{"PUT cc2 /fqdn/node cos.example.test", "cc2: commit failed; the nodes before it are switched", "fqdn: cc1 committed"},
+		{"cluster", "every node is switched, run the command again to finish", "fqdn: cc2 committed\ncluster"},
+	} {
+		r := newRig(t)
+		r.node("cc2", nodes.RoleControl, status.Up)
+		r.failOn[tt.failOn] = errors.New("commit failed")
+		code, _ := r.call(setFqdn, http.MethodPut, `{"fqdn":"cos.example.test"}`, false)
+		sw := r.sw
+		if code != http.StatusInternalServerError || r.states() != "running,failed" ||
+			!strings.Contains(sw.Message, tt.msg) || !strings.HasSuffix(sw.Output, tt.output) || sw.FinishedAt == "" {
+			t.Errorf("%s: code %d states %q switch %+v", tt.failOn, code, r.states(), *sw)
+		}
+	}
+}
+
+// A request refused by its checks changes nothing, so it leaves the last switch as it was.
+func TestRefusedSwitchLeavesTheRecord(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		setup  func(r *rig)
+		body   string
+		locked bool
+	}{
+		{"bad name", func(r *rig) {}, `{"fqdn":"nodot"}`, false},
+		{"compute", func(r *rig) { base.CurrentRole = nodes.RoleCompute }, `{"fqdn":"cos.example.test"}`, false},
+		{"not covered", func(r *rig) { r.failOn["verify cos.example.test"] = errors.New("not covered") }, `{"fqdn":"cos.example.test"}`, false},
+		{"node down", func(r *rig) { r.node("cp1", nodes.RoleCompute, status.Down) }, `{"fqdn":"cos.example.test"}`, false},
+		{"busy", func(r *rig) {}, `{"fqdn":"cos.example.test"}`, true},
+	} {
+		r := newRig(t)
+		tt.setup(r)
+		if tt.locked {
+			fqdnMu.Lock()
+		}
+		code, _ := r.call(setFqdn, http.MethodPut, tt.body, false)
+		if tt.locked {
+			fqdnMu.Unlock()
+		}
+		if code == http.StatusOK || len(r.saved) != 0 {
+			t.Errorf("%s: code %d, %d writes of the switch; want a refusal and none", tt.name, code, len(r.saved))
+		}
+	}
+}
+
+// A switch this node left running while nothing holds the lock here was cut short with the
+// API that ran it; one still running, or run by another control, is left alone.
+func TestGetFqdnClosesASwitchCutShortHere(t *testing.T) {
+	for _, tt := range []struct {
+		name, node, want string
+		locked           bool
+	}{
+		{"cut short here", "cc1", deffqdn.SwitchFailed, false},
+		{"still running here", "cc1", deffqdn.SwitchRunning, true},
+		{"running on another control", "cc2", deffqdn.SwitchRunning, false},
+	} {
+		r := newRig(t)
+		r.sw = &deffqdn.Switch{Id: "0ff22d08", Fqdn: "cos.example.test", Node: tt.node, State: deffqdn.SwitchRunning}
+		if tt.locked {
+			fqdnMu.Lock()
+		}
+		code, resp := r.call(getFqdn, http.MethodGet, ``, false)
+		if tt.locked {
+			fqdnMu.Unlock()
+		}
+		last, _ := resp["data"].(map[string]any)["lastSwitch"].(map[string]any)
+		if code != http.StatusOK || last == nil || last["state"] != tt.want || last["id"] != "0ff22d08" {
+			t.Errorf("%s: code %d lastSwitch %v, want state %s", tt.name, code, last, tt.want)
+		}
+		if tt.want == deffqdn.SwitchFailed &&
+			(len(r.saved) != 1 || !strings.Contains(r.sw.Message, "cube-cos-api on cc1 stopped before the switch finished")) {
+			t.Errorf("%s: writes %+v", tt.name, r.saved)
+		}
+		if tt.want == deffqdn.SwitchRunning && len(r.saved) != 0 {
+			t.Errorf("%s: %d writes, want none", tt.name, len(r.saved))
+		}
+	}
+}
+
+func TestGetFqdnWithoutASwitchYet(t *testing.T) {
+	r := newRig(t)
+	code, resp := r.call(getFqdn, http.MethodGet, ``, false)
+	if _, found := resp["data"].(map[string]any)["lastSwitch"]; code != http.StatusOK || found {
+		t.Errorf("code %d data %v, want 200 without lastSwitch", code, resp["data"])
 	}
 }

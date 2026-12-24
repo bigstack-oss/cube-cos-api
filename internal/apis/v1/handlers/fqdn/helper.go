@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	ostime "time"
@@ -40,6 +41,8 @@ var ops = struct {
 	sourceNodes   func() (map[string]nodes.Node, error)
 	sendToPeer    func(node nodes.Node, method, url string, body any) ([]byte, error)
 	isControlRole func(role string) bool
+	loadSwitch    func() (*deffqdn.Switch, error)
+	saveSwitch    func(sw deffqdn.Switch) error
 }{
 	getNode:       cubecos.GetFqdnNode,
 	getFqdn:       cubecos.GetFqdn,
@@ -54,6 +57,8 @@ var ops = struct {
 	sourceNodes:   cubecos.GetSourceNodeMap,
 	sendToPeer:    sendToPeer,
 	isControlRole: isControlRole,
+	loadSwitch:    cubecos.LoadFqdnSwitch,
+	saveSwitch:    cubecos.SaveFqdnSwitch,
 }
 
 // one FQDN change at a time on this node
@@ -283,7 +288,82 @@ func collectStatus() (*deffqdn.Status, error) {
 		})
 	}
 
+	status.LastSwitch = lastSwitch()
 	return status, nil
+}
+
+// lastSwitch is the cluster's last switch, nil when it cannot be read. One this node left
+// running while nothing holds fqdnMu here was cut short with the API that ran it, so it is
+// recorded as failed; it is read again under the lock, as it may have just ended.
+func lastSwitch() *deffqdn.Switch {
+	sw, err := ops.loadSwitch()
+	if err != nil {
+		log.Errorf("fqdn: reading the last switch: %v", err)
+		return nil
+	}
+	if !isOwnRunningSwitch(sw) || !fqdnMu.TryLock() {
+		return sw
+	}
+	defer fqdnMu.Unlock()
+
+	sw, err = ops.loadSwitch()
+	if err != nil {
+		log.Errorf("fqdn: reading the last switch: %v", err)
+		return nil
+	}
+	if !isOwnRunningSwitch(sw) {
+		return sw
+	}
+
+	sw.State = deffqdn.SwitchFailed
+	sw.Message = fmt.Sprintf("cube-cos-api on %s stopped before the switch finished; run the command again to finish", base.Hostname)
+	sw.FinishedAt = now()
+	saveSwitch(*sw)
+	return sw
+}
+
+func isOwnRunningSwitch(sw *deffqdn.Switch) bool {
+	return sw != nil && sw.State == deffqdn.SwitchRunning && sw.Node == base.Hostname
+}
+
+// startSwitch records a switch to name as running; called under fqdnMu, once the checks passed
+func startSwitch(c *gin.Context, name string) *deffqdn.Switch {
+	sw := &deffqdn.Switch{
+		Id:        reqId(c),
+		Fqdn:      name,
+		Node:      base.Hostname,
+		State:     deffqdn.SwitchRunning,
+		StartedAt: now(),
+	}
+	if sw.Id == "" {
+		sw.Id = strconv.FormatInt(ostime.Now().UnixNano(), 36)
+	}
+
+	saveSwitch(*sw)
+	return sw
+}
+
+// endSwitch records how the switch ended: failed with err, or succeeded
+func endSwitch(sw *deffqdn.Switch, out string, err error) {
+	sw.State, sw.Message = deffqdn.SwitchSucceeded, ""
+	if err != nil {
+		sw.State, sw.Message = deffqdn.SwitchFailed, err.Error()
+	}
+	sw.Output = out
+	sw.FinishedAt = now()
+	saveSwitch(*sw)
+}
+
+// saveSwitch only logs a failure: the switch does not depend on its record
+func saveSwitch(sw deffqdn.Switch) {
+	err := ops.saveSwitch(sw)
+	if err != nil {
+		log.Errorf("fqdn(%s): recording the switch as %s: %v", sw.Id, sw.State, err)
+	}
+}
+
+func now() string {
+	return ostime.Now().UTC().Format(ostime.RFC3339)
 }
 
 func peerStatus(n nodes.Node) deffqdn.Node {
@@ -385,18 +465,31 @@ func doSwitch(c *gin.Context, name string) (string, error) {
 		}
 	}
 
+	sw := startSwitch(c, name)
+	out, err := runSwitch(c, name, targets, sw)
+	if err != nil {
+		endSwitch(sw, out, err)
+	}
+
+	return out, err
+}
+
+// runSwitch moves this node, then every other node, then the cluster, and restarts the API
+// everywhere. It records the switch as done before the restarts: this node's own ends the
+// process, and the caller's request with it.
+func runSwitch(c *gin.Context, name string, targets []nodes.Node, sw *deffqdn.Switch) (string, error) {
 	steps := []string{}
 	// a control that joined after the certificate was installed has none, and a node serves
 	// the certificate only when it has it at commit time
 	if name != "" {
-		err = ops.syncCert()
+		err := ops.syncCert()
 		if err != nil {
 			return "", fmt.Errorf("copying the certificate to every control: %v; nothing else was changed", err)
 		}
 		steps = append(steps, "fqdn: the certificate is on every control")
 	}
 
-	err = ops.setTuning(name)
+	err := ops.setTuning(name)
 	if err != nil {
 		return "", fmt.Errorf("%s: %v; nothing else was changed", base.Hostname, err)
 	}
@@ -418,13 +511,14 @@ func doSwitch(c *gin.Context, name string) (string, error) {
 	}
 
 	// the public host, the SAML SP and the links are read when the API starts
+	steps = append(steps, "fqdn: cube-cos-api restarts on every node")
+	endSwitch(sw, strings.Join(steps, "\n"), nil)
 	failed := restartApis(c, targets)
-	if len(failed) == 0 {
-		steps = append(steps, "fqdn: cube-cos-api restarts on every node")
-	} else {
-		steps = append(steps, fmt.Sprintf(
+	if len(failed) > 0 {
+		steps[len(steps)-1] = fmt.Sprintf(
 			"fqdn: cube-cos-api restarts on every node but %s; run systemctl restart cube-cos-api there",
-			strings.Join(failed, ", ")))
+			strings.Join(failed, ", "))
+		endSwitch(sw, strings.Join(steps, "\n"), nil)
 	}
 
 	return strings.Join(steps, "\n"), nil

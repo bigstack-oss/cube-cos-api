@@ -17,6 +17,18 @@ const (
 	CertificateFile   = "server.cert"
 	PrivateKeyFile    = "server.key"
 	CaCertificateFile = "ca.cert"
+
+	// the MongoDB collection that keeps the cluster's last switch, one document
+	Db               = "fqdn"
+	SwitchCollection = "switches"
+	LastSwitchDocId  = "last"
+)
+
+// the states of a switch
+const (
+	SwitchRunning   = "running"
+	SwitchSucceeded = "succeeded"
+	SwitchFailed    = "failed"
 )
 
 // the pattern hex_config validates cubesys.fqdn with (config_cubesys.cpp): at least two labels,
@@ -62,6 +74,22 @@ type Status struct {
 	PublicHost  string       `json:"publicHost"`
 	Certificate *Certificate `json:"certificate"`
 	Nodes       []Node       `json:"nodes"`
+	LastSwitch  *Switch      `json:"lastSwitch,omitempty"`
+}
+
+// Switch is the cluster's last set or reset of the FQDN. The control running it keeps it in
+// MongoDB, so every control answers with it: a switch reloads the proxies in front of the API
+// and a successful one ends by restarting the API, which often cuts the caller's request.
+// The bson fields have no omitempty, so a new switch clears what the last one left.
+type Switch struct {
+	Id         string `json:"id" bson:"id"`
+	Fqdn       string `json:"fqdn" bson:"fqdn"`
+	Node       string `json:"node" bson:"node"`
+	State      string `json:"state" bson:"state"`
+	Message    string `json:"message,omitempty" bson:"message"`
+	Output     string `json:"output,omitempty" bson:"output"`
+	StartedAt  string `json:"startedAt" bson:"startedAt"`
+	FinishedAt string `json:"finishedAt,omitempty" bson:"finishedAt"`
 }
 
 type Result struct {
