@@ -46,8 +46,8 @@ func sendTrialEmail(sender *emailv1.Sender, recipient string) error {
 }
 
 // skipVerifyUnlessMandatory gives the test email the alert path's certificate
-// rule. kapacitor writes no-verify = true unless the policy is mandatory
-// (cubecos config_kapacitor.cpp), so with opportunistic a relay whose
+// rule. Under opportunistic, cubecos config_alertmanager.cpp writes
+// insecure_skip_verify: true (only mandatory verifies), so a relay whose
 // certificate cannot be verified still gets alert mail. pkg/email/v2 has no TLS
 // option at the pinned version, so set it on the go-mail client it built.
 // Like alert mail, opportunistic then accepts any certificate, wrong host

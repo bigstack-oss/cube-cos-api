@@ -210,9 +210,8 @@ var (
 		},
 		{
 			// The metric persistence layer, kept separate from metrics (which is
-			// collection and visualisation). influxdb and kapacitor stay under
-			// notifications for now: kapacitor is a write proxy and alerting engine
-			// here, not only storage, so moving them is its own decision.
+			// collection and visualisation). influxdb stays under notifications
+			// until it is removed (#674); alertmanager sends the notifications.
 			Name:     "metricsDb",
 			Category: "infrascope",
 			Modules: []services.Module{
@@ -236,7 +235,7 @@ var (
 			Category: "infrascope",
 			Modules: []services.Module{
 				{Name: "influxdb", IsRepairable: true},
-				{Name: "kapacitor", IsRepairable: true},
+				{Name: "alertmanager", IsRepairable: true},
 			},
 		},
 		{

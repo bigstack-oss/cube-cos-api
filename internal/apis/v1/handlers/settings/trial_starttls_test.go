@@ -141,8 +141,9 @@ func (r *startTLSRelay) serve(ln net.Listener, cfg *tls.Config) {
 }
 
 // TestSendTrialEmailCertificateRule pins that the test email follows the alert
-// path's certificate rule (cubecos config_kapacitor.cpp: no-verify unless the
-// policy is mandatory) against a relay with a self-signed certificate.
+// path's certificate rule (cubecos config_alertmanager.cpp: no verification
+// unless the policy is mandatory) against a relay with a self-signed
+// certificate.
 func TestSendTrialEmailCertificateRule(t *testing.T) {
 	tests := []struct {
 		name     string

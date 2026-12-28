@@ -158,10 +158,11 @@ func (s *Sender) Normalize(current *Sender) error {
 	return nil
 }
 
-// Validate rejects a sender that the alert path cannot use. kapacitor sends
-// alert mail through Go's net/smtp, whose PLAIN auth refuses to send
-// credentials over a connection without TLS. With auth on and tls none the
-// test email would succeed while every alert fails, so both are refused.
+// Validate rejects a sender that the alert path cannot use. Alertmanager
+// refuses to send credentials over a connection without TLS: Go's net/smtp
+// PLAIN auth does, and cubecos's carried patch makes its LOGIN auth do so
+// too. With auth on and tls none the test email would succeed while every
+// alert fails, so both are refused.
 func (s *Sender) Validate() error {
 	if s.IsAuth() && s.TLS == emailv2.TLSNone {
 		return errors.ErrEmailSenderAuthRequiresTLS
