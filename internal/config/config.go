@@ -104,21 +104,23 @@ type Spec struct {
 	Ingest          Ingest `json:"ingest" yaml:"ingest"`
 }
 
-// Ingest configures the event ingest (#674): who may write events, and where step 1 forwards
-// the lines of the callers whose writes went through Kapacitor.
+// Ingest configures the event ingest (#674): who may write events, and the Alertmanagers the
+// records of the callers marked notify go on to as event alerts (#767).
 type Ingest struct {
-	Callers []IngestCaller `json:"callers" yaml:"callers"`
-	Forward IngestForward  `json:"forward" yaml:"forward"`
+	Callers      []IngestCaller     `json:"callers" yaml:"callers"`
+	Alertmanager IngestAlertmanager `json:"alertmanager" yaml:"alertmanager"`
 }
 
 type IngestCaller struct {
 	Name     string `json:"name" yaml:"name"`
 	Password string `json:"password" yaml:"password"`
-	Forward  bool   `json:"forward" yaml:"forward"`
+	Notify   bool   `json:"notify" yaml:"notify"`
 }
 
-type IngestForward struct {
-	Url string `json:"url" yaml:"url"`
+// IngestAlertmanager lists every control's Alertmanager. Each event alert goes to all of them,
+// and their cluster sends it once.
+type IngestAlertmanager struct {
+	Urls []string `json:"urls" yaml:"urls"`
 }
 
 type Listen struct {

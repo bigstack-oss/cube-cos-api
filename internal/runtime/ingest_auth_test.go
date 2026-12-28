@@ -15,7 +15,7 @@ func withIngestCallers(t *testing.T) {
 	original := config.Opts.Spec.Ingest
 	config.Opts.Spec.Ingest = config.Ingest{Callers: []config.IngestCaller{
 		{Name: "hex_sdk", Password: "hex-secret"},
-		{Name: "logstash", Password: "logstash-secret", Forward: true},
+		{Name: "logstash", Password: "logstash-secret", Notify: true},
 	}}
 	t.Cleanup(func() { config.Opts.Spec.Ingest = original })
 }

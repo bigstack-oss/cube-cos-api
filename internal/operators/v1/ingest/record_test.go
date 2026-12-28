@@ -145,12 +145,13 @@ func TestReservedKeysAreRefused(t *testing.T) {
 }
 
 func TestPrecisions(t *testing.T) {
-	for value, want := range map[string]string{"": "ns", "n": "ns", "ns": "ns", "u": "u", "us": "u", "ms": "ms", "s": "s", "m": "m", "h": "h"} {
-		_, name, err := ParsePrecision(value)
+	for value, want := range map[string]time.Duration{"": time.Nanosecond, "n": time.Nanosecond, "ns": time.Nanosecond,
+		"u": time.Microsecond, "us": time.Microsecond, "ms": time.Millisecond, "s": time.Second, "m": time.Minute, "h": time.Hour} {
+		unit, err := ParsePrecision(value)
 		require.NoError(t, err, value)
-		require.Equal(t, want, name, value)
+		require.Equal(t, want, unit, value)
 	}
 
-	_, _, err := ParsePrecision("d")
+	_, err := ParsePrecision("d")
 	require.Error(t, err)
 }

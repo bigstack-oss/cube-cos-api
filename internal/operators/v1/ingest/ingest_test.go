@@ -3,9 +3,6 @@ package ingest
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -110,7 +107,7 @@ func withCallers(t *testing.T, ingest config.Ingest) {
 func TestAuthenticate(t *testing.T) {
 	withCallers(t, config.Ingest{Callers: []config.IngestCaller{
 		{Name: "hex_sdk", Password: "p1"},
-		{Name: "logstash", Password: "p2", Forward: true},
+		{Name: "logstash", Password: "p2", Notify: true},
 		{Name: "nopass"},
 	}})
 
@@ -122,54 +119,4 @@ func TestAuthenticate(t *testing.T) {
 		_, ok := Authenticate(c[0], c[1])
 		require.False(t, ok, c)
 	}
-}
-
-func TestOnlyForwardingCallersAreForwarded(t *testing.T) {
-	withCallers(t, config.Ingest{
-		Callers: []config.IngestCaller{{Name: "hex_sdk", Password: "p1"}, {Name: "logstash", Password: "p2", Forward: true}},
-		Forward: config.IngestForward{Url: "http://kapacitor:9092/write?db=events&rp=def"},
-	})
-	for len(forwards) > 0 {
-		<-forwards
-	}
-
-	Forward("hex_sdk", []byte("audit x=1i"), "ns")
-	require.Empty(t, forwards)
-
-	Forward("logstash", []byte(" \r\n"), "ms")
-	require.Empty(t, forwards)
-
-	// The ingest refuses the cpu line, and it goes on all the same: InfluxDB took it before.
-	body := "system x=1i\ncpu,host=cc1 usage=1\n"
-	Forward("logstash", []byte(body), "ms")
-	require.Len(t, forwards, 1)
-	batch := <-forwards
-	require.Equal(t, body, batch.body)
-	require.Equal(t, "ms", batch.precision)
-}
-
-func TestPostRetriesOnlyWhatTheReceiverCouldNotTakeYet(t *testing.T) {
-	status := http.StatusNoContent
-	var query string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		query = r.URL.RawQuery
-		w.WriteHeader(status)
-	}))
-	defer server.Close()
-	withCallers(t, config.Ingest{Forward: config.IngestForward{Url: server.URL + "/write?db=events&rp=def"}})
-
-	retry, err := post(context.Background(), forwardBatch{body: "system x=1i", precision: "ms"})
-	require.NoError(t, err)
-	require.False(t, retry)
-	require.ElementsMatch(t, []string{"db=events", "rp=def", "precision=ms"}, strings.Split(query, "&"))
-
-	status = http.StatusBadRequest
-	retry, err = post(context.Background(), forwardBatch{body: "x", precision: "ns"})
-	require.Error(t, err)
-	require.False(t, retry)
-
-	status = http.StatusServiceUnavailable
-	retry, err = post(context.Background(), forwardBatch{body: "x", precision: "ns"})
-	require.Error(t, err)
-	require.True(t, retry)
 }

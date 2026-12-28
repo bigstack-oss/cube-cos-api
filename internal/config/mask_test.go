@@ -17,7 +17,7 @@ func secretOptions() Options {
 	o.Spec.ResourceControl.Openstack.Auth.Token = "s-ostoken"
 	o.Spec.ResourceControl.Openstack.Password = "s-ospassword"
 	o.Spec.ResourceControl.Openstack.Passcode = "s-ospasscode"
-	o.Spec.Ingest.Callers = []IngestCaller{{Name: "logstash", Password: "s-ingest", Forward: true}}
+	o.Spec.Ingest.Callers = []IngestCaller{{Name: "logstash", Password: "s-ingest", Notify: true}}
 	return o
 }
 

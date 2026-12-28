@@ -17,14 +17,15 @@ import (
 const maxIngestBody = 8 << 20
 
 // ingestEvents takes events as InfluxDB 1.x's /write takes points, so the writers that posted to
-// Kapacitor's write endpoint change only their URL and credentials (#674). The body is read as
-// line protocol whatever its Content-Type: Logstash and Kapacitor both label it JSON. A write with
-// bad lines stores the good ones and answers 400, as a partial write does in InfluxDB.
+// Kapacitor's write endpoint changed only their URL and credentials (#674). The body is read as
+// line protocol whatever its Content-Type: Logstash labels it JSON. A write with bad lines stores
+// the good ones and answers 400, as a partial write does in InfluxDB. The stored records of a
+// caller marked notify go on to Alertmanager as event alerts (#767).
 func ingestEvents(c *gin.Context) {
 	reqId := queries.GetReqId(c)
 	caller := c.GetString("authUser")
 
-	unit, precision, err := ingest.ParsePrecision(c.Query("precision"))
+	unit, err := ingest.ParsePrecision(c.Query("precision"))
 	if err != nil {
 		bodies.SetBadRequest(c, err, nil)
 		return
@@ -48,7 +49,7 @@ func ingestEvents(c *gin.Context) {
 		return
 	}
 
-	ingest.Forward(caller, body, precision)
+	ingest.Notify(caller, records)
 	if len(refused) > 0 {
 		log.Warnf("events(%s): %s sent %d lines the ingest refused, the first: %v", reqId, caller, len(refused), refused[0])
 		bodies.SetBadRequest(c, fmt.Errorf("refused %d of %d lines, the first: %w", len(refused), len(refused)+len(records), refused[0]), nil)

@@ -61,7 +61,7 @@ func (o *Operator) Init() error {
 
 func (o *Operator) Run() {
 	defer close(o.done)
-	go runForward(o.ctx)
+	startNotifiers(o.ctx)
 
 	backoff := time.Second
 	for {

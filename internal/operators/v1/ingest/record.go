@@ -32,33 +32,28 @@ type Record struct {
 	Doc        bson.D
 }
 
-type precision struct {
-	unit time.Duration
-	name string
-}
-
-// The precisions InfluxDB 1.x's /write takes, each with the name a forward sends on.
-var precisions = map[string]precision{
-	"":   {time.Nanosecond, "ns"},
-	"n":  {time.Nanosecond, "ns"},
-	"ns": {time.Nanosecond, "ns"},
-	"u":  {time.Microsecond, "u"},
-	"us": {time.Microsecond, "u"},
-	"ms": {time.Millisecond, "ms"},
-	"s":  {time.Second, "s"},
-	"m":  {time.Minute, "m"},
-	"h":  {time.Hour, "h"},
+// The precisions InfluxDB 1.x's /write takes.
+var precisions = map[string]time.Duration{
+	"":   time.Nanosecond,
+	"n":  time.Nanosecond,
+	"ns": time.Nanosecond,
+	"u":  time.Microsecond,
+	"us": time.Microsecond,
+	"ms": time.Millisecond,
+	"s":  time.Second,
+	"m":  time.Minute,
+	"h":  time.Hour,
 }
 
 // ParsePrecision reads the precision query parameter. An empty one means nanoseconds, as it does
 // for InfluxDB.
-func ParsePrecision(value string) (time.Duration, string, error) {
-	p, found := precisions[value]
+func ParsePrecision(value string) (time.Duration, error) {
+	unit, found := precisions[value]
 	if !found {
-		return 0, "", fmt.Errorf("unknown precision %q", value)
+		return 0, fmt.Errorf("unknown precision %q", value)
 	}
 
-	return p.unit, p.name, nil
+	return unit, nil
 }
 
 // Parse reads line protocol a line at a time, so a bad line costs only itself, as a partial write
@@ -102,11 +97,11 @@ func Parse(body []byte, unit time.Duration, now time.Time) ([]Record, []error) {
 // reads the line as InfluxDB 1.x does. InfluxDB 1.x ends a field value at the first comma or
 // space outside quotes, each unescaped quote turning quoting on or off, and keeps what lies
 // between the value's first and last quote: message="node "cc1" is down" is node "cc1" is down.
-// Kapacitor's alert templates, three of Logstash's event mappers and hex_sdk's JSON details
-// write their quotes that way, while the parser ends a string at its second quote. A backslash
-// that escapes nothing, such as JSON's \n, is kept by InfluxDB 1.x and refused by the parser, so
-// it is escaped too. A line whose quotes do not pair up comes back as it was, for the parser to
-// refuse, as InfluxDB 1.x does.
+// Three of Logstash's event mappers and hex_sdk's JSON details write their quotes that way, as
+// Kapacitor's alert templates did until #767, while the parser ends a string at its second
+// quote. A backslash that escapes nothing, such as JSON's \n, is kept by InfluxDB 1.x and
+// refused by the parser, so it is escaped too. A line whose quotes do not pair up comes back as
+// it was, for the parser to refuse, as InfluxDB 1.x does.
 func escapeInnerQuotes(line []byte) []byte {
 	if bytes.IndexByte(line, '"') < 0 {
 		return line
