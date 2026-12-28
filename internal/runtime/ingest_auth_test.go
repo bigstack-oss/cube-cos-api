@@ -35,7 +35,7 @@ func TestIngestCallerWritesEventsAndNothingElse(t *testing.T) {
 	router := newAuthTestRouter(t)
 
 	header := ingestHeader("hex_sdk", "hex-secret")
-	ingestRoutes := 0
+	var ingestRoutes []string
 	for _, r := range registeredRoutes(t) {
 		// served to anyone, credentials or not
 		if authFreeRoutes[route{r.Method, getUrlParentPath(r.Handler) + r.Path}] {
@@ -45,11 +45,17 @@ func TestIngestCallerWritesEventsAndNothingElse(t *testing.T) {
 		want := http.StatusForbidden
 		if r.Access == apis.AccessIngest {
 			want = http.StatusOK
-			ingestRoutes++
+			ingestRoutes = append(ingestRoutes, r.Method+" "+r.path)
 		}
 		require.Equal(t, want, serve(router, r.Method, r.path, header), "%s %s", r.Method, r.path)
 	}
-	require.Equal(t, 1, ingestRoutes)
+	// the event write and Alertmanager's two webhooks; the handlers of
+	// the webhooks refuse every caller but alertmanager themselves
+	require.ElementsMatch(t, []string{
+		http.MethodPost + " " + ingestPath(),
+		http.MethodPost + " " + ingestPath() + "/alerts",
+		http.MethodPost + " " + ingestPath() + "/alerts/exec",
+	}, ingestRoutes)
 }
 
 func TestIngestRefusesAWrongPassword(t *testing.T) {

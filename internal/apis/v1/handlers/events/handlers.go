@@ -28,6 +28,20 @@ var (
 		},
 		{
 			Version: apis.V1,
+			Method:  http.MethodPost,
+			Path:    "/events/alerts",
+			Func:    receiveAlertRecords,
+			Access:  apis.AccessIngest,
+		},
+		{
+			Version: apis.V1,
+			Method:  http.MethodPost,
+			Path:    "/events/alerts/exec",
+			Func:    runAlertExec,
+			Access:  apis.AccessIngest,
+		},
+		{
+			Version: apis.V1,
 			Method:  http.MethodGet,
 			Path:    "/events/records",
 			Func:    listEventRecords,

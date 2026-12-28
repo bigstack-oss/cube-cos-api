@@ -7,7 +7,7 @@ import (
 )
 
 // Authenticate names the ingest caller these Basic credentials belong to. Each caller -- hex_sdk,
-// Logstash, Kapacitor -- has its own name and password in cube-cos-api.yaml, which cubecos
+// Logstash, Alertmanager -- has its own name and password in cube-cos-api.yaml, which cubecos
 // derives from the cluster seed on every node, so the check needs neither Keycloak nor a token.
 func Authenticate(name, password string) (string, bool) {
 	for _, c := range config.Opts.Spec.Ingest.Callers {
