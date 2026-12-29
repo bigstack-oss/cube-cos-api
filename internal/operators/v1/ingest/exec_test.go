@@ -55,9 +55,20 @@ func TestExecEventIsWhatKapacitorsExecHandlerWrote(t *testing.T) {
 	require.Equal(t, "2026-12-24T08:00:00Z", got["time"])
 	series := got["data"].(map[string]any)["series"].([]any)[0].(map[string]any)
 	require.Equal(t, "host", series["name"])
-	require.Equal(t, map[string]any{"key": "NET00004W", "severity": "W", "category": "NET", "host": "cc1"}, series["tags"])
+	require.Equal(t, map[string]any{"key": "NET00004W", "severity": "W", "category": "NET", "host": "cc1", "msgPrefix": "Site - Lab"}, series["tags"])
 	require.Equal(t, []any{"time", "message", "metadata"}, series["columns"])
 	require.Equal(t, []any{[]any{"2026-12-24T08:00:00Z", "project admin instance vm1 (10.0.0.5) is unreachable", `{ "ip": "10.0.0.5" }`}}, series["values"])
+}
+
+func TestExecEventHasTheTagsKapacitorGaveTheScripts(t *testing.T) {
+	recs := parsed(t, `instance,category=CPU,instance=0c5e,key=CPU00006C,severity=C,tenant=9f1a,vm_name=web\ 1 message="m",metadata="{}" 1766534400`)
+	a := EventAlerts(recs)[0]
+
+	event := ExecEvent("Cube", WebhookAlert{Status: "firing", Labels: a.Labels, Annotations: a.Annotations, StartsAt: a.StartsAt})
+	require.Equal(t, map[string]string{
+		"category": "CPU", "instance": "0c5e", "key": "CPU00006C", "msgPrefix": "Cube",
+		"severity": "C", "tenant": "9f1a", "vm_name": "web 1",
+	}, event.Data.Series[0].Tags)
 }
 
 func TestRunExecsRunsTheResponseForEachFiringEvent(t *testing.T) {

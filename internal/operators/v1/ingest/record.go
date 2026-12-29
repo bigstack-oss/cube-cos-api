@@ -26,10 +26,12 @@ var classes = map[string]bool{
 	"instance": true,
 }
 
-// Record is one accepted line: the collection it goes to and the document to store.
+// Record is one accepted line: the collection it goes to, the document to store, and its tags,
+// which the document holds beside the fields.
 type Record struct {
 	Collection string
 	Doc        bson.D
+	Tags       map[string]string
 }
 
 // The precisions InfluxDB 1.x's /write takes.
@@ -197,6 +199,7 @@ func newRecord(m protocol.Metric) (Record, error) {
 		{Key: "time", Value: m.Time()},
 	}
 	taken := map[string]bool{"_id": true, "time": true}
+	tags := map[string]string{}
 	for _, tag := range m.TagList() {
 		key := documentKey(tag.Key)
 		if taken[key] {
@@ -204,6 +207,7 @@ func newRecord(m protocol.Metric) (Record, error) {
 		}
 
 		doc = append(doc, bson.E{Key: key, Value: tag.Value})
+		tags[tag.Key] = tag.Value
 		taken[key] = true
 	}
 
@@ -223,7 +227,7 @@ func newRecord(m protocol.Metric) (Record, error) {
 		taken[key] = true
 	}
 
-	return Record{Collection: m.Name(), Doc: doc}, nil
+	return Record{Collection: m.Name(), Doc: doc, Tags: tags}, nil
 }
 
 // documentKey keeps a key usable in queries: MongoDB reads a dot as a path into an embedded

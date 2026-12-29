@@ -187,7 +187,7 @@ func thresholdRecord(collection string, id primitive.ObjectID, a WebhookAlert) R
 		}
 	}
 
-	return Record{Collection: collection, Doc: doc}
+	return Record{Collection: collection, Doc: doc, Tags: tags}
 }
 
 func findRecordTimes(ctx context.Context, collection string, ids []primitive.ObjectID) ([]time.Time, error) {

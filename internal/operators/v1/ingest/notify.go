@@ -109,9 +109,10 @@ func (b *batch) due(now time.Time) bool {
 
 // EventAlerts makes an event alert of each record that notifies: labels kind="event",
 // alert_type (the record class), key, severity, category, and record, the record's id, so two
-// identical events are two alerts; annotations message, metadata and reporter, the host that
-// wrote it. config_alertmanager's routes match the triggers on the labels, and the templates
-// in core/alertmanager/cube.tmpl read the rest.
+// identical events are two alerts; annotations message, metadata, reporter, the host that
+// wrote it, and tag_* for the record's other tags. config_alertmanager's routes match the
+// triggers on the labels, the templates in core/alertmanager/cube.tmpl read the first three
+// annotations, and the exec responses all of them.
 func EventAlerts(records []Record) []Alert {
 	alerts := []Alert{}
 	for _, r := range records {
@@ -156,6 +157,11 @@ func eventAlert(r Record) (Alert, bool) {
 	set(annotations, "message", text(lookup(r.Doc, "message")))
 	set(annotations, "metadata", text(lookup(r.Doc, "metadata")))
 	set(annotations, "reporter", text(lookup(r.Doc, "host")))
+	for name, value := range r.Tags {
+		if labels[name] == "" && name != "host" {
+			set(annotations, "tag_"+name, value)
+		}
+	}
 
 	startsAt, _ := lookup(r.Doc, "time").(time.Time)
 	return Alert{Labels: labels, Annotations: annotations, StartsAt: startsAt}, true

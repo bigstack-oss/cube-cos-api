@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/bigstack-oss/cube-cos-api/internal/upload"
@@ -106,8 +107,9 @@ var kapacitorLevels = map[string]string{"I": "INFO", "W": "WARNING", "E": "CRITI
 
 // ExecEvent is the event alert as alert_events.tick's alert carried it: id <measurement>:nil,
 // its message (<prefix>) [<LEVEL>] <message>, an instance alert's with the prefix twice, and
-// the point as one series of one row. The tags are the alert's: key, severity, category, and
-// host, the reporter. The HTML details are left out.
+// the point as one series of one row. The tags are the event's own, the ones EventAlerts put in
+// the labels and the annotations, and msgPrefix, which alert_events.tick added. The HTML details
+// are left out.
 func ExecEvent(prefix string, a WebhookAlert) KapacitorEvent {
 	alertType := a.Labels["alert_type"]
 	level := kapacitorLevels[a.Labels["severity"]]
@@ -117,10 +119,17 @@ func ExecEvent(prefix string, a WebhookAlert) KapacitorEvent {
 	}
 
 	tags := map[string]string{}
+	for name, value := range a.Annotations {
+		tag, found := strings.CutPrefix(name, "tag_")
+		if found {
+			set(tags, tag, value)
+		}
+	}
 	for _, name := range []string{"key", "severity", "category"} {
 		set(tags, name, a.Labels[name])
 	}
 	set(tags, "host", a.Annotations["reporter"])
+	set(tags, "msgPrefix", prefix)
 
 	event := KapacitorEvent{
 		Id:            alertType + ":nil",
